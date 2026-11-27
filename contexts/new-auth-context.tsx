@@ -138,8 +138,9 @@ export function NewAuthProvider({ children }: { children: React.ReactNode }) {
   }, [user, isLoading, pathname, router])
 
   const login = async (email: string, password: string, isPasswordSetup = false, inviteToken?: string) => {
+    // Don't toggle the global isLoading here: the sign-in page swaps to a spinner
+    // while it is true, which unmounts the form and wipes its error state.
     try {
-      setIsLoading(true)
       setError(null)
 
       if (isPasswordSetup) {
@@ -191,8 +192,6 @@ export function NewAuthProvider({ children }: { children: React.ReactNode }) {
       const normalized = loginError instanceof Error ? loginError.message : 'Failed to sign in'
       setError(normalized)
       throw loginError
-    } finally {
-      setIsLoading(false)
     }
   }
 
