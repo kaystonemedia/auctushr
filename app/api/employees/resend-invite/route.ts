@@ -40,7 +40,26 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'This person has already set a password' }, { status: 409 })
     }
     if (!profile.auth_user_id) {
-      return NextResponse.json({ error: 'This account has no login yet and cannot be invited' }, { status: 409 })
+      // Profiles without a login (for example some migrated ones) get one here,
+      // the same way POST /api/employees creates it, so the invite link can work.
+      const placeholderPassword = `invite-${crypto.randomUUID()}-${crypto.randomUUID()}!Aa1`
+      const { data: createdAuthUser, error: createAuthError } = await supabaseAdmin.auth.admin.createUser({
+        email: profile.email,
+        password: placeholderPassword,
+        email_confirm: true,
+        user_metadata: { requires_password_setup: true }
+      })
+      if (createAuthError || !createdAuthUser?.user) {
+        return NextResponse.json(
+          { error: createAuthError?.message || 'Failed to create a login for this person' },
+          { status: 400 }
+        )
+      }
+      const { error: linkError } = await supabaseAdmin
+        .from('profiles')
+        .update({ auth_user_id: createdAuthUser.user.id, updated_at: new Date().toISOString() })
+        .eq('id', profile.id)
+      if (linkError) throw linkError
     }
 
     const invite = await sendOnboardingInvite({

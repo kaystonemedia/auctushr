@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authenticateRequest } from '@/lib/api-auth'
-import { SettingsService } from '@/lib/settings'
+import { SettingsService, toPublicSettings } from '@/lib/settings'
 
 export async function GET(request: NextRequest) {
   try {
@@ -10,7 +10,9 @@ export async function GET(request: NextRequest) {
     }
 
     const settingsService = SettingsService.getInstance()
-    const settings = await settingsService.getSettings()
+    // Every role reads this (attendance, payroll and productivity screens), so
+    // secrets such as the Paystack key are masked; server code reads them directly.
+    const settings = toPublicSettings(await settingsService.getSettings())
 
     return NextResponse.json({
       success: true,

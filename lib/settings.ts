@@ -1,6 +1,63 @@
 import { supabaseAdmin } from './supabase/admin'
 import { Settings, PayrollSettings, BonusTier } from '@/types/settings'
 
+// Settings fields that hold secrets. They stay server-side: GET /api/settings
+// replaces them with SECRET_MASK, and a save that sends SECRET_MASK back keeps
+// the stored value.
+const SECRET_PATHS = [
+  'paymentFacilitator.providers.paystack.credentials.secretKey',
+  'paymentFacilitator.providers.thunes.credentials.apiKey',
+  'paymentFacilitator.providers.thunes.credentials.secretKey',
+  'paymentFacilitator.providers.flutterwave.credentials.secretKey',
+  'paymentFacilitator.providers.flutterwave.credentials.encryptionKey',
+  'paymentFacilitator.providers.hubtel.credentials.clientSecret',
+  'notifications.email.smtp.password',
+  'notifications.sms.apiKey',
+  'notifications.sms.apiSecret',
+  'notifications.push.vapidPrivateKey',
+]
+
+export const SECRET_MASK = '********'
+
+function getPath(obj: any, path: string): unknown {
+  return path.split('.').reduce((node, key) => (node == null ? undefined : node[key]), obj)
+}
+
+function setPath(obj: any, path: string, value: unknown): void {
+  const keys = path.split('.')
+  const last = keys.pop()!
+  const parent = keys.reduce((node, key) => (node == null ? undefined : node[key]), obj)
+  if (parent != null && typeof parent === 'object') parent[last] = value
+}
+
+/** Copy of the settings that is safe to send to a browser. */
+export function toPublicSettings(settings: Settings): Settings {
+  const copy = JSON.parse(JSON.stringify(settings)) as Settings
+  for (const path of SECRET_PATHS) {
+    const value = getPath(copy, path)
+    if (typeof value === 'string' && value !== '') setPath(copy, path, SECRET_MASK)
+  }
+  return copy
+}
+
+/**
+ * Prepares settings for app_settings: masked secrets go back to their current
+ * value, and the Paystack key from the environment is never written to the table
+ * (getSettings re-applies it on every read).
+ */
+function toStorableSettings(next: Settings, current: Settings): Settings {
+  const copy = JSON.parse(JSON.stringify(next)) as Settings
+  for (const path of SECRET_PATHS) {
+    if (getPath(copy, path) === SECRET_MASK) setPath(copy, path, getPath(current, path) ?? '')
+  }
+  const envPaystackKey = process.env.PAYSTACK_SECRET_KEY
+  const paystackKeyPath = 'paymentFacilitator.providers.paystack.credentials.secretKey'
+  if (envPaystackKey && getPath(copy, paystackKeyPath) === envPaystackKey) {
+    setPath(copy, paystackKeyPath, '')
+  }
+  return copy
+}
+
 export class SettingsService {
   private static instance: SettingsService
   private defaultSettings: Settings
@@ -331,7 +388,7 @@ export class SettingsService {
   async updateSettings(settings: Partial<Settings>): Promise<void> {
     try {
       const currentSettings = await this.getSettings()
-      const updatedSettings = { ...currentSettings, ...settings }
+      const updatedSettings = toStorableSettings({ ...currentSettings, ...settings }, currentSettings)
       const { error } = await supabaseAdmin
         .from('app_settings')
         .upsert({ key: 'global', value: updatedSettings }, { onConflict: 'key' })
@@ -359,10 +416,10 @@ export class SettingsService {
   async updatePayrollSettings(payrollSettings: Partial<PayrollSettings>): Promise<void> {
     try {
       const currentSettings = await this.getSettings()
-      const updatedSettings = {
+      const updatedSettings = toStorableSettings({
         ...currentSettings,
         payroll: { ...currentSettings.payroll, ...payrollSettings }
-      }
+      }, currentSettings)
       const { error } = await supabaseAdmin
         .from('app_settings')
         .upsert({ key: 'global', value: updatedSettings }, { onConflict: 'key' })

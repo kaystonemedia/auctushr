@@ -1,10 +1,17 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase/admin'
+import { requireRole } from '@/lib/api-auth'
 
 export const dynamic = 'force-dynamic'
 
+// Admin only. middleware.ts leaves /api/auth/* public, so without this check
+// anyone on the internet could create an account with any role, admin included.
+// Normal onboarding goes through POST /api/employees and the invite email.
 export async function POST(request: Request) {
   try {
+    const { error: authError } = await requireRole(request, ['admin'])
+    if (authError) return authError
+
     const { email, password, name, role } = await request.json()
     if (!email || !password || !name) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })

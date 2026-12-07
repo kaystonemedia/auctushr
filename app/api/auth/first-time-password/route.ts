@@ -33,64 +33,44 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Password has already been set for this account' }, { status: 409 })
     }
 
-    let authUserId = profile.auth_user_id as string | null
-    let authUserMetadata: Record<string, unknown> | null = null
-
-    // Users created through POST /api/employees can only set their first password
-    // with the invite code from their email (?invite=... on the sign-in link);
-    // otherwise anyone who knows their email address could claim the account here.
-    if (authUserId) {
-      const { data: authUserData } = await supabaseAdmin.auth.admin.getUserById(authUserId)
-      if (authUserData?.user?.user_metadata?.requires_password_setup === true) {
-        const inviteError = NextResponse.json(
-          { error: INVITE_REQUIRED_MESSAGE },
-          { status: 403 }
-        )
-        if (!inviteToken) return inviteError
-
-        // Check the password first: verifying the invite code uses it up.
-        const passwordError = validateSignUpPassword(password)
-        if (passwordError) {
-          return NextResponse.json({ error: passwordError }, { status: 400 })
-        }
-
-        const verifier = createClient(
-          process.env.NEXT_PUBLIC_SUPABASE_URL!,
-          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-          { auth: { persistSession: false, autoRefreshToken: false } }
-        )
-        const { data: verified, error: verifyError } = await verifier.auth.verifyOtp({
-          type: 'recovery',
-          token_hash: inviteToken
-        })
-        if (verifyError || verified.user?.id !== authUserId) {
-          return NextResponse.json(
-            { error: 'This invite link is invalid, has expired, or belongs to a different email. Ask your administrator to resend the invite.' },
-            { status: 403 }
-          )
-        }
-        authUserMetadata = { ...(authUserData.user.user_metadata || {}), requires_password_setup: false }
-      }
+    // Every first password needs the invite code from the person's email
+    // (?invite=... on the sign-in link). Without it, anyone who knew an email
+    // address could claim an account that had no password yet, including
+    // migrated accounts and accounts an admin had reset.
+    const authUserId = profile.auth_user_id as string | null
+    if (!inviteToken || !authUserId) {
+      return NextResponse.json({ error: INVITE_REQUIRED_MESSAGE }, { status: 403 })
     }
 
-    if (!authUserId) {
-      const { data: createdUser, error: createError } = await supabaseAdmin.auth.admin.createUser({
-        email: normalizedEmail,
-        password,
-        email_confirm: true
-      })
-      if (createError || !createdUser.user) {
-        return NextResponse.json({ error: createError?.message || 'Failed to create account' }, { status: 400 })
-      }
-      authUserId = createdUser.user.id
-    } else {
-      const { error: updateAuthError } = await supabaseAdmin.auth.admin.updateUserById(
-        authUserId,
-        authUserMetadata ? { password, user_metadata: authUserMetadata } : { password }
+    // Check the password first: verifying the invite code uses it up.
+    const passwordError = validateSignUpPassword(password)
+    if (passwordError) {
+      return NextResponse.json({ error: passwordError }, { status: 400 })
+    }
+
+    const verifier = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      { auth: { persistSession: false, autoRefreshToken: false } }
+    )
+    const { data: verified, error: verifyError } = await verifier.auth.verifyOtp({
+      type: 'recovery',
+      token_hash: inviteToken
+    })
+    if (verifyError || verified.user?.id !== authUserId) {
+      return NextResponse.json(
+        { error: 'This invite link is invalid, has expired, or belongs to a different email. Ask your administrator to resend the invite.' },
+        { status: 403 }
       )
-      if (updateAuthError) {
-        return NextResponse.json({ error: updateAuthError.message }, { status: 400 })
-      }
+    }
+
+    const { data: authUserData } = await supabaseAdmin.auth.admin.getUserById(authUserId)
+    const { error: updateAuthError } = await supabaseAdmin.auth.admin.updateUserById(authUserId, {
+      password,
+      user_metadata: { ...(authUserData?.user?.user_metadata || {}), requires_password_setup: false }
+    })
+    if (updateAuthError) {
+      return NextResponse.json({ error: updateAuthError.message }, { status: 400 })
     }
 
     const profileMetadata = (profile.metadata ?? {}) as Record<string, unknown>
@@ -99,7 +79,6 @@ export async function POST(request: Request) {
     const { error: updateProfileError } = await supabaseAdmin
       .from('profiles')
       .update({
-        auth_user_id: authUserId,
         has_password: true,
         requires_password_change: false,
         metadata: isMigrated ? metadataWithoutSource : profile.metadata,

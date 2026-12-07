@@ -29,12 +29,8 @@ export async function GET(request: Request) {
 
     const needsPasswordSetup = profileNeedsPasswordSetup(profile)
 
-    // Invited users can only create their first password from their invite link.
-    let requiresInviteLink = false
-    if (needsPasswordSetup && profile.auth_user_id) {
-      const { data: authUserData } = await supabaseAdmin.auth.admin.getUserById(profile.auth_user_id)
-      requiresInviteLink = authUserData?.user?.user_metadata?.requires_password_setup === true
-    }
+    // Every first password must come from an invite link (see first-time-password).
+    const requiresInviteLink = needsPasswordSetup
 
     return NextResponse.json({
       requiresInviteLink,
