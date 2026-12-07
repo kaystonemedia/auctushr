@@ -1,6 +1,6 @@
 import * as XLSX from 'xlsx'
 import { jsPDF } from 'jspdf'
-import 'jspdf-autotable'
+import { autoTable } from 'jspdf-autotable'
 import { AttendanceReport } from '@/types/reports'
 
 export async function exportToExcel(report: AttendanceReport, filename: string) {
@@ -103,7 +103,7 @@ export async function exportToPDF(report: AttendanceReport, filename: string) {
     record.notes || ''
   ])
 
-  ;(doc as any).autoTable({
+  autoTable(doc, {
     startY: 100,
     head: [['Date', 'Status', 'Check In', 'Check Out', 'Hours', 'Notes']],
     body: tableData,
