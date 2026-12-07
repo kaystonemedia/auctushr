@@ -25,6 +25,8 @@ export interface GenericPaymentResult {
   data?: any
   error?: string
   provider: string
+  // True when no money moved (test mode). Callers must not record it as paid.
+  simulated?: boolean
 }
 
 export class GenericPaymentService {
@@ -49,14 +51,18 @@ export class GenericPaymentService {
       
       const settings = await this.settingsService.getSettings()
       
-      // Override with test keys if in test mode OR if test keys are available
+      // Test mode comes only from the settings switch. Test keys merely being
+      // present in the environment used to force test mode, which silently
+      // turned real payroll runs into simulations that were recorded as paid.
       const hasTestKeys = !!(process.env.PAYSTACK_SECRET_TEST_KEY && process.env.PAYSTACK_PUBLIC_TEST_KEY)
-      
-      if (settings.paymentFacilitator.defaultSettings.testMode || hasTestKeys) {
+      if (settings.paymentFacilitator.defaultSettings.testMode) {
+        // The payroll test-mode switch sets the global flag; the Paystack code reads the provider flag.
+        settings.paymentFacilitator.providers.paystack.settings.testMode = true
+      }
+      if (settings.paymentFacilitator.defaultSettings.testMode && hasTestKeys) {
         settings.paymentFacilitator.providers.paystack.credentials.secretKey = process.env.PAYSTACK_SECRET_TEST_KEY || ''
         settings.paymentFacilitator.providers.paystack.credentials.publicKey = process.env.PAYSTACK_PUBLIC_TEST_KEY || ''
-        settings.paymentFacilitator.defaultSettings.testMode = true // Force test mode
-        console.log('Using test keys for Paystack and forcing test mode')
+        console.log('Test mode: using Paystack test keys')
       }
       console.log('Settings retrieved:', {
         activeProvider: settings.paymentFacilitator.activeProvider,
@@ -187,9 +193,8 @@ export class GenericPaymentService {
     })
 
     // If in test mode, simulate results instead of calling provider APIs
-    const isTestMode = config.settings.testMode || 
-                      config.credentials.secretKey.startsWith('sk_test_') ||
-                      process.env.PAYSTACK_SECRET_TEST_KEY
+    const isTestMode = config.settings.testMode ||
+                      config.credentials.secretKey.startsWith('sk_test_')
     console.log('Test mode check:', { 
       settingsTestMode: config.settings.testMode, 
       isTestKey: config.credentials.secretKey.startsWith('sk_test_'),
@@ -202,6 +207,7 @@ export class GenericPaymentService {
       return payrollItems.map(item => ({
         employeeId: item.employeeId,
         status: 'success',
+        simulated: true,
         reference: `test_ref_${item.employeeId}_${Date.now()}`,
         transactionId: `test_txn_${item.employeeId}_${Date.now()}`,
         provider: 'paystack',
@@ -319,7 +325,9 @@ export class GenericPaymentService {
         if (transferResponse.data.status) {
           results.push({
             employeeId: item.employeeId,
-            status: 'success',
+            // Paystack accepts most transfers as pending/queued/otp; only 'success'
+            // means the money moved. The webhook settles pending ones later.
+            status: transferResponse.data.data?.status === 'success' ? 'success' : 'pending',
             reference: transferResponse.data.data.reference,
             transactionId: transferResponse.data.data.id,
             provider: 'paystack',
@@ -690,8 +698,9 @@ export class GenericPaymentService {
         
         // Attempt the payment again
         const result = await this.processPaystackPayments([item], config)
-        if (result.length > 0 && result[0].status === 'success') {
-          console.log(`Payment succeeded on attempt ${attempt}`)
+        // 'pending' means Paystack accepted the transfer; retrying would send a second one.
+        if (result.length > 0 && (result[0].status === 'success' || result[0].status === 'pending')) {
+          console.log(`Payment accepted on attempt ${attempt}`)
           return result[0]
         }
         

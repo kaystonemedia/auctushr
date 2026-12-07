@@ -11,7 +11,6 @@ import { formatCurrency } from '@/lib/utils'
 import { Loader2, Users, DollarSign, CheckCircle, XCircle, Clock, AlertTriangle } from 'lucide-react'
 import { settingsClientService } from '@/lib/settings-client'
 import { GenericPayrollItem } from '@/lib/generic-payment-service'
-import { getBiweeklyPeriodForDate, periodStartDateString, periodEndDateString } from '@/lib/pay-periods'
 
 interface Employee {
   id: string
@@ -252,35 +251,9 @@ export function BulkPayrollProcessor({ onSuccess, onCancel }: BulkPayrollProcess
 
       setResults(processingResults)
 
-      const currentPeriod = getBiweeklyPeriodForDate(new Date())
-
-      for (const res of processingResults) {
-        if (res.status !== 'success') continue
-        const employee = selectedEmployeeData.find((e) => e.id === res.employeeId)
-        if (!employee) continue
-        const gross = employee.salary || 0
-        await fetch('/api/payroll/entries', {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            employeeId: res.employeeId,
-            periodStartDate: periodStartDateString(currentPeriod),
-            periodEndDate: periodEndDateString(currentPeriod),
-            basicSalary: gross,
-            grossSalary: gross,
-            netSalary: res.amount,
-            deductions: [
-              {
-                type: 'tax',
-                name: 'Tax',
-                amount: (gross * (payrollSettings?.deductions?.tax?.rate || 20)) / 100,
-              },
-            ],
-            status: 'paid',
-          }),
-        })
-      }
+      // /api/payroll/paystack records each payment in payroll_entries itself.
+      // A second POST /api/payroll/entries here used to create a duplicate
+      // 'paid' row per employee with the gross salary as the net pay.
 
     } catch (err) {
       console.error('Bulk payroll error:', err)

@@ -8,6 +8,24 @@ type TransferWebhookData = {
   failure_reason?: string
 }
 
+type FinalPaymentStatus = 'success' | 'failed' | 'reversed'
+
+// Which payment states each webhook event may move an entry out of. Replays and
+// out-of-order deliveries hit a state that is not listed and are ignored, so a
+// retried transfer.success cannot re-stamp an entry and a late success cannot
+// undo a reversal.
+const ALLOWED_PREVIOUS: Record<FinalPaymentStatus, Array<string | undefined>> = {
+  success: [undefined, 'pending', 'error', 'failed'],
+  failed: [undefined, 'pending', 'error'],
+  reversed: [undefined, 'pending', 'error', 'success', 'failed'],
+}
+
+function signatureMatches(body: string, signature: string, secret: string): boolean {
+  const expected = Buffer.from(crypto.createHmac('sha512', secret).update(body).digest('hex'), 'utf8')
+  const received = Buffer.from(signature, 'utf8')
+  return expected.length === received.length && crypto.timingSafeEqual(expected, received)
+}
+
 export async function POST(request: NextRequest) {
   try {
     const body = await request.text()
@@ -25,29 +43,53 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Webhook secret not configured' }, { status: 500 })
     }
 
-    const hash = crypto.createHmac('sha512', secret).update(body).digest('hex')
-    
-    if (hash !== signature) {
+    if (!signatureMatches(body, signature, secret)) {
       console.error('Invalid Paystack signature')
       return NextResponse.json({ error: 'Invalid signature' }, { status: 400 })
     }
 
     const event = JSON.parse(body)
-    console.log('Paystack webhook received:', event.type, event.data)
+    // Paystack puts the event name in `event`; `type` is kept for older test payloads.
+    const eventType: string | undefined = event.event || event.type
+    console.log('Paystack webhook received:', eventType, event.data?.reference)
 
-    // Handle different event types
-    switch (event.type) {
+    // Handler errors propagate to the catch below, which returns 500 so Paystack retries.
+    switch (eventType) {
       case 'transfer.success':
-        await handleTransferSuccess(event.data)
+        await applyTransferEvent(event.data, 'success', {
+          status: 'paid',
+          payment_date: new Date().toISOString(),
+          payment: {
+            status: 'success',
+            transactionId: event.data?.transfer_code,
+            completedAt: new Date().toISOString(),
+            provider: 'paystack'
+          }
+        })
         break
       case 'transfer.failed':
-        await handleTransferFailed(event.data)
+        await applyTransferEvent(event.data, 'failed', {
+          status: 'cancelled',
+          payment: {
+            status: 'failed',
+            error: event.data?.failure_reason || 'Transfer failed',
+            failedAt: new Date().toISOString(),
+            provider: 'paystack'
+          }
+        })
         break
       case 'transfer.reversed':
-        await handleTransferReversed(event.data)
+        await applyTransferEvent(event.data, 'reversed', {
+          status: 'cancelled',
+          payment: {
+            status: 'reversed',
+            reversedAt: new Date().toISOString(),
+            provider: 'paystack'
+          }
+        })
         break
       default:
-        console.log('Unhandled webhook event type:', event.type)
+        console.log('Unhandled webhook event type:', eventType)
     }
 
     return NextResponse.json({ received: true })
@@ -61,7 +103,17 @@ export async function POST(request: NextRequest) {
   }
 }
 
-async function updatePayrollByReference(reference: string, update: Record<string, unknown>) {
+async function applyTransferEvent(
+  transferData: TransferWebhookData | undefined,
+  nextPaymentStatus: FinalPaymentStatus,
+  update: Record<string, unknown>
+) {
+  const reference = transferData?.reference
+  if (!reference) {
+    console.error(`Missing transfer reference for ${nextPaymentStatus} event`)
+    return
+  }
+
   const { data, error } = await supabaseAdmin
     .from('payroll_entries')
     .select('id, payment')
@@ -80,6 +132,12 @@ async function updatePayrollByReference(reference: string, update: Record<string
 
   const row = data[0]
   const existingPayment = (row.payment || {}) as Record<string, unknown>
+  const previousStatus = typeof existingPayment.status === 'string' ? existingPayment.status : undefined
+  if (!ALLOWED_PREVIOUS[nextPaymentStatus].includes(previousStatus)) {
+    console.log(`Ignoring ${nextPaymentStatus} for ${reference}: payment is already ${previousStatus}`)
+    return
+  }
+
   const { error: updateError } = await supabaseAdmin
     .from('payroll_entries')
     .update({
@@ -93,80 +151,5 @@ async function updatePayrollByReference(reference: string, update: Record<string
 
   if (updateError) {
     throw updateError
-  }
-}
-
-async function handleTransferSuccess(transferData: TransferWebhookData) {
-  try {
-    const reference = transferData.reference
-    if (!reference) {
-      console.error('Missing transfer reference for success event')
-      return
-    }
-
-    await updatePayrollByReference(reference, {
-      status: 'paid',
-      payment_date: new Date().toISOString(),
-      payment: {
-        status: 'success',
-        transactionId: transferData.transfer_code,
-        completedAt: new Date().toISOString(),
-        provider: 'paystack'
-      }
-    })
-
-    console.log('Updated payroll entry for successful transfer:', reference)
-
-  } catch (error) {
-    console.error('Error handling transfer success:', error)
-  }
-}
-
-async function handleTransferFailed(transferData: TransferWebhookData) {
-  try {
-    const reference = transferData.reference
-    if (!reference) {
-      console.error('Missing transfer reference for failed event')
-      return
-    }
-
-    await updatePayrollByReference(reference, {
-      status: 'cancelled',
-      payment: {
-        status: 'failed',
-        error: transferData.failure_reason || 'Transfer failed',
-        failedAt: new Date().toISOString(),
-        provider: 'paystack'
-      }
-    })
-
-    console.log('Updated payroll entry for failed transfer:', reference)
-
-  } catch (error) {
-    console.error('Error handling transfer failure:', error)
-  }
-}
-
-async function handleTransferReversed(transferData: TransferWebhookData) {
-  try {
-    const reference = transferData.reference
-    if (!reference) {
-      console.error('Missing transfer reference for reversed event')
-      return
-    }
-
-    await updatePayrollByReference(reference, {
-      status: 'cancelled',
-      payment: {
-        status: 'reversed',
-        reversedAt: new Date().toISOString(),
-        provider: 'paystack'
-      }
-    })
-
-    console.log('Updated payroll entry for reversed transfer:', reference)
-
-  } catch (error) {
-    console.error('Error handling transfer reversal:', error)
   }
 }

@@ -308,7 +308,8 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const authResult = await requireRole(request, ['admin', 'manager'])
+    // Writes payroll entries, which the database policy reserves for admins.
+    const authResult = await requireRole(request, ['admin'])
     if (authResult.error || !authResult.user) {
       return authResult.error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

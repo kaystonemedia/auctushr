@@ -9,31 +9,97 @@ export async function POST(request: NextRequest) {
   if (auth.error) return auth.error
 
   try {
-    const payrollItems: GenericPayrollItem[] = await request.json()
-    
+    const requestedItems: GenericPayrollItem[] = await request.json()
+
     // Validate the request
-    if (!Array.isArray(payrollItems) || payrollItems.length === 0) {
+    if (!Array.isArray(requestedItems) || requestedItems.length === 0) {
       return NextResponse.json(
         { error: 'Invalid payroll items provided' },
         { status: 400 }
       )
     }
 
-    // Validate each payroll item
-    for (const item of payrollItems) {
-      if (!item.employeeId || !item.employeeName || !item.netSalary) {
+    const currentPeriod = getBiweeklyPeriodForDate(new Date())
+    const periodStart = periodStartDateString(currentPeriod)
+    const periodEnd = periodEndDateString(currentPeriod)
+
+    // The browser only chooses who to pay and how much. The recipient (name,
+    // bank account, mobile number) always comes from the employee's profile, so
+    // a tampered request cannot redirect money to another account.
+    const payrollItems: GenericPayrollItem[] = []
+    for (const item of requestedItems) {
+      const amount = Number(item?.netSalary)
+      if (!item?.employeeId || typeof item.employeeId !== 'string' || !Number.isFinite(amount) || amount <= 0) {
         return NextResponse.json(
-          { error: 'Missing required fields in payroll item' },
+          { error: 'Each payroll item needs an employeeId and a positive netSalary' },
           { status: 400 }
         )
       }
 
-      if (!item.mobileNumber && !item.bankAccount) {
+      let { data: profile } = await supabaseAdmin
+        .from('profiles')
+        .select('id, first_name, last_name, mobile_number, bank_account, salary, status')
+        .eq('id', item.employeeId)
+        .maybeSingle()
+      if (!profile) {
+        ;({ data: profile } = await supabaseAdmin
+          .from('profiles')
+          .select('id, first_name, last_name, mobile_number, bank_account, salary, status')
+          .eq('auth_user_id', item.employeeId)
+          .maybeSingle())
+      }
+      if (!profile) {
+        return NextResponse.json({ error: `Employee ${item.employeeId} not found` }, { status: 400 })
+      }
+
+      const employeeName = `${profile.first_name || ''} ${profile.last_name || ''}`.trim()
+      const salary = profile.salary == null ? null : Number(profile.salary)
+      if (salary != null && amount > salary) {
         return NextResponse.json(
-          { error: 'Either mobile number or bank account must be provided' },
+          { error: `Amount for ${employeeName || profile.id} is higher than their salary on file` },
           { status: 400 }
         )
       }
+
+      const bank = (profile.bank_account || null) as { accountNumber?: string; bankCode?: string; accountName?: string } | null
+      const bankAccount = bank?.accountNumber && bank?.bankCode
+        ? { accountNumber: bank.accountNumber, bankCode: bank.bankCode, accountName: bank.accountName || employeeName }
+        : undefined
+      const mobileNumber = profile.mobile_number || undefined
+      if (!bankAccount && !mobileNumber) {
+        return NextResponse.json(
+          { error: `${employeeName || profile.id} has no bank account or mobile number on their profile` },
+          { status: 400 }
+        )
+      }
+
+      // Never pay the same person twice for one pay period. 'processed' alone is
+      // not enough to block: payslip generation also saves entries as processed.
+      const { data: periodRows } = await supabaseAdmin
+        .from('payroll_entries')
+        .select('status, payment')
+        .eq('employee_id', profile.id)
+        .eq('period_start_date', periodStart)
+        .eq('period_end_date', periodEnd)
+      const alreadyPaid = (periodRows || []).some((row) => {
+        const paymentStatus = (row.payment as { status?: string; simulated?: boolean } | null)?.status
+        return row.status === 'paid' || paymentStatus === 'success' || paymentStatus === 'pending'
+      })
+      if (alreadyPaid) {
+        return NextResponse.json(
+          { error: `${employeeName || profile.id} has already been paid (or a payment is in progress) for this pay period` },
+          { status: 409 }
+        )
+      }
+
+      payrollItems.push({
+        employeeId: profile.id,
+        employeeName,
+        netSalary: amount,
+        currency: item.currency || 'GHS',
+        mobileNumber,
+        bankAccount
+      })
     }
 
     // Process payments using the configured provider
@@ -41,10 +107,6 @@ export async function POST(request: NextRequest) {
 
     // Persist payment metadata to payroll_entries (best-effort)
     try {
-      const currentPeriod = getBiweeklyPeriodForDate(new Date())
-      const periodStart = periodStartDateString(currentPeriod)
-      const periodEnd = periodEndDateString(currentPeriod)
-
       const itemByEmployeeId = new Map<string, GenericPayrollItem>()
       for (const item of payrollItems) {
         itemByEmployeeId.set(item.employeeId, item)
@@ -52,42 +114,40 @@ export async function POST(request: NextRequest) {
 
       for (const result of results) {
         const original = itemByEmployeeId.get(result.employeeId)
+        if (!original) continue
         const provider = result.provider
         const payment = {
           provider,
-          status: result.status,
+          status: result.simulated ? 'simulated' : result.status,
+          simulated: Boolean(result.simulated),
           reference: result.reference || null,
           transactionId: result.transactionId || null,
           error: result.error || null,
-          currency: original?.currency || 'NGN',
-          employeeName: original?.employeeName || '',
+          currency: original.currency,
+          employeeName: original.employeeName,
           updatedAt: new Date().toISOString()
         }
-
-        const { data: profile } = await supabaseAdmin
-          .from('profiles')
-          .select('id')
-          .or(`id.eq.${result.employeeId},auth_user_id.eq.${result.employeeId}`)
-          .maybeSingle()
-        if (!profile) continue
 
         const { data: existingRows } = await supabaseAdmin
           .from('payroll_entries')
           .select('id, payment')
-          .eq('employee_id', profile.id)
+          .eq('employee_id', original.employeeId)
           .eq('period_start_date', periodStart)
           .eq('period_end_date', periodEnd)
           .order('updated_at', { ascending: false })
           .limit(1)
 
-        const nextStatus = result.status === 'success' ? 'paid' : result.status === 'pending' ? 'processed' : 'cancelled'
-        const paymentDate = result.status === 'success' ? new Date().toISOString() : null
+        // A simulated (test mode) payout moved no money, so it must not mark the entry paid.
+        const nextStatus = result.simulated
+          ? null
+          : result.status === 'success' ? 'paid' : result.status === 'pending' ? 'processed' : 'cancelled'
+        const paymentDate = nextStatus === 'paid' ? new Date().toISOString() : null
 
         if (existingRows && existingRows.length > 0) {
           await supabaseAdmin
             .from('payroll_entries')
             .update({
-              status: nextStatus,
+              ...(nextStatus ? { status: nextStatus } : {}),
               ...(paymentDate ? { payment_date: paymentDate } : {}),
               payment: {
                 ...((existingRows[0].payment || {}) as Record<string, unknown>),
@@ -97,12 +157,12 @@ export async function POST(request: NextRequest) {
             .eq('id', existingRows[0].id)
         } else {
           await supabaseAdmin.from('payroll_entries').insert({
-            employee_id: profile.id,
+            employee_id: original.employeeId,
             period_start_date: periodStart,
             period_end_date: periodEnd,
             pay_frequency: 'biweekly',
-            net_salary: original?.netSalary || 0,
-            status: nextStatus,
+            net_salary: original.netSalary,
+            status: nextStatus || 'pending',
             ...(paymentDate ? { payment_date: paymentDate } : {}),
             payment
           })
@@ -119,6 +179,7 @@ export async function POST(request: NextRequest) {
     
     const response = {
       total: results.length,
+      simulated: results.filter(result => result.simulated).length,
       successful: successCount,
       failed: errorCount,
       pending: pendingCount,

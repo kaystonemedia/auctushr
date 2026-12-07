@@ -42,6 +42,9 @@ export async function GET(request: NextRequest) {
     if (user.role === 'employee' && user.profileId !== employee.id && user.uid !== employee.auth_user_id) {
       return NextResponse.json({ error: 'Forbidden - you can only view your own payslip' }, { status: 403 })
     }
+    if (user.role === 'manager' && user.profileId !== employee.id && employee.manager_id !== user.profileId) {
+      return NextResponse.json({ error: 'Forbidden - not in your team' }, { status: 403 })
+    }
 
     const periodMonth = normalizePeriod(month, year)
     const { data: payrollRow, error: payrollError } = await supabaseAdmin
@@ -134,7 +137,8 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const authResult = await requireRole(request, ['admin', 'manager'])
+    // Writes payroll entries, which the database policy reserves for admins.
+    const authResult = await requireRole(request, ['admin'])
     if (authResult.error || !authResult.user) {
       return authResult.error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }

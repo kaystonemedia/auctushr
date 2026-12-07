@@ -100,7 +100,7 @@ export async function POST(request: NextRequest) {
     const { error: finalUpdateError } = await supabaseAdmin
       .from('payroll_entries')
       .update({
-        status: result.status === 'success' ? 'paid' : 'cancelled',
+        status: result.simulated ? 'pending' : result.status === 'success' ? 'paid' : result.status === 'pending' ? 'processed' : 'cancelled',
         payment: {
           ...payment,
           status: result.status,
