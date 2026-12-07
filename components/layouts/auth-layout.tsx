@@ -24,7 +24,7 @@ export default function AuthLayout({ children }: AuthLayoutProps) {
       <header className="flex justify-center py-8">
         <AuthLogo />
       </header>
-      <main className="flex-1">{children}</main>
+      <main className="flex flex-1 flex-col">{children}</main>
     </div>
   )
 } 
