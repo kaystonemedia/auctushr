@@ -220,26 +220,56 @@ drop policy if exists "kpis_manager_admin_write" on public.kpis;
 create policy "kpis_manager_admin_write" on public.kpis
 for all using (public.is_manager_or_admin()) with check (public.is_manager_or_admin());
 
+-- Performance reviews and KPI scores: the old owner-write policies let an
+-- employee set their own ratings and scores. Until protect-hr-records.sql is run
+-- (it adds the per-column rules), only admins and managers acting on someone
+-- else may write; employees keep read access.
 drop policy if exists "performance_reviews_participants" on public.performance_reviews;
-create policy "performance_reviews_participants" on public.performance_reviews
-for all using (
+drop policy if exists "performance_reviews_read_participants" on public.performance_reviews;
+create policy "performance_reviews_read_participants" on public.performance_reviews
+for select using (
   employee_id = (select id from public.profiles where auth_user_id = auth.uid())
   or reviewer_id = (select id from public.profiles where auth_user_id = auth.uid())
   or public.is_admin()
+);
+drop policy if exists "performance_reviews_write_reviewer_admin" on public.performance_reviews;
+create policy "performance_reviews_write_reviewer_admin" on public.performance_reviews
+for all using (
+  public.is_admin()
+  or (
+    reviewer_id = (select id from public.profiles where auth_user_id = auth.uid())
+    and employee_id <> (select id from public.profiles where auth_user_id = auth.uid())
+  )
 ) with check (
-  employee_id = (select id from public.profiles where auth_user_id = auth.uid())
-  or reviewer_id = (select id from public.profiles where auth_user_id = auth.uid())
-  or public.is_manager_or_admin()
+  public.is_admin()
+  or (
+    public.is_manager_or_admin()
+    and reviewer_id = (select id from public.profiles where auth_user_id = auth.uid())
+    and employee_id <> (select id from public.profiles where auth_user_id = auth.uid())
+  )
 );
 
 drop policy if exists "kpi_scores_participants" on public.kpi_scores;
-create policy "kpi_scores_participants" on public.kpi_scores
+drop policy if exists "kpi_scores_read_participants" on public.kpi_scores;
+create policy "kpi_scores_read_participants" on public.kpi_scores
+for select using (
+  employee_id = (select id from public.profiles where auth_user_id = auth.uid())
+  or public.is_manager_or_admin()
+);
+drop policy if exists "kpi_scores_write_manager_admin" on public.kpi_scores;
+create policy "kpi_scores_write_manager_admin" on public.kpi_scores
 for all using (
-  employee_id = (select id from public.profiles where auth_user_id = auth.uid())
-  or public.is_manager_or_admin()
+  public.is_admin()
+  or (
+    public.is_manager_or_admin()
+    and employee_id <> (select id from public.profiles where auth_user_id = auth.uid())
+  )
 ) with check (
-  employee_id = (select id from public.profiles where auth_user_id = auth.uid())
-  or public.is_manager_or_admin()
+  public.is_admin()
+  or (
+    public.is_manager_or_admin()
+    and employee_id <> (select id from public.profiles where auth_user_id = auth.uid())
+  )
 );
 
 drop policy if exists "goals_owner_manager_admin" on public.goals;

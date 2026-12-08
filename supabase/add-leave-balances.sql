@@ -29,12 +29,9 @@ for select using (
   or public.is_manager_or_admin()
 );
 
+-- Only admins write balances (employees could otherwise top up their own).
+-- protect-hr-records.sql has the full set of HR record rules.
 drop policy if exists "leave_balances_owner_write" on public.leave_balances;
-create policy "leave_balances_owner_write" on public.leave_balances
-for all using (
-  employee_id = (select id from public.profiles where auth_user_id = auth.uid())
-  or public.is_admin()
-) with check (
-  employee_id = (select id from public.profiles where auth_user_id = auth.uid())
-  or public.is_admin()
-);
+drop policy if exists "leave_balances_admin_write" on public.leave_balances;
+create policy "leave_balances_admin_write" on public.leave_balances
+for all using (public.is_admin()) with check (public.is_admin());
