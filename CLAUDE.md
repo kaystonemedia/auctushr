@@ -18,11 +18,14 @@ npm run electron:build       # Builds Next.js with BUILD_TARGET=electron (static
 npm run electron:dist        # Same as above but --publish=never (local package only, no publish)
 
 npm run setup:supabase       # node setup-supabase.js — provisions Supabase schema/storage
+
+npm test                     # Node's built-in test runner over tests/**/*.test.mts (Node 24 runs TypeScript directly)
+npm run typecheck            # tsc --noEmit (about 70 errors remain; CI reports them without failing)
 ```
 
-There is no test runner configured (no Jest/Vitest/Playwright, no `test` script).
+Tests import modules by relative path with the `.ts` extension, so only modules without `@/` imports can be tested directly for now. CI (`.github/workflows/ci.yml`) runs tests, build and typecheck on every push.
 
-`next.config.js` and `next.config.ts` both exist; both set `typescript.ignoreBuildErrors: true` and `eslint.ignoreDuringBuilds: true` — **`npm run build` succeeding does not mean the code typechecks**, run `tsc --noEmit` or read errors from your editor if you need real type safety. ESLint rules for unused vars, `no-explicit-any`, and exhaustive-deps are also turned off project-wide (`.eslintrc.json`).
+`next.config.ts` sets `typescript.ignoreBuildErrors: true` and `eslint.ignoreDuringBuilds: true` — **`npm run build` succeeding does not mean the code typechecks**, run `tsc --noEmit` or read errors from your editor if you need real type safety. ESLint rules for unused vars, `no-explicit-any`, and exhaustive-deps are also turned off project-wide (`.eslintrc.json`).
 
 ## Architecture
 
