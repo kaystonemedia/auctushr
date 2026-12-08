@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project overview
 
-AuctusHR (formerly "KayStoneHR") is a Next.js 15 (App Router) HR management system — employee management, attendance/monitoring, leave, payroll (Paystack), performance, and productivity tracking. It ships three ways: as a web app (Vercel), as an Electron desktop shell that wraps the deployed web app in a `BrowserWindow` for activity/screenshot monitoring, and as a browser extension for attendance tracking (`chrome-extension/`, `extension/`).
+AuctusHR (formerly "KayStoneHR") is a Next.js 15 (App Router) HR management system — employee management, attendance/monitoring, leave, payroll (Paystack), performance, and productivity tracking. It ships three ways: as a web app (Vercel), as an Electron desktop shell that wraps the deployed web app in a `BrowserWindow` for activity/screenshot monitoring, and as a browser extension for attendance tracking (`extension/`).
 
 ## Commands
 
@@ -43,15 +43,12 @@ When adding new server-side data access, prefer calling `supabaseAdmin` (`lib/su
 - Session lives in a `sb-access-token` cookie (Supabase access token). Requests can also pass `Authorization: Bearer <token>`.
 - `middleware.ts` rate-limits `/api/*` and redirects unauthenticated page requests to `/auth/sign-in`, but does **not** verify the token or enforce roles itself — API routes must call `authenticateRequest`/`requireRole` from `lib/api-auth.ts`, and pages rely on the client-side auth context to redirect on missing/invalid role.
 - `lib/api-auth.ts` — `authenticateRequest(request)` and `requireRole(request, roles)` resolve a Supabase access token to a `profiles` row via `supabaseAdmin`, returning `{ uid, role, department, managerId, profileId }`. Use these in every new `app/api/**/route.ts` that needs auth.
-- `lib/auth.ts` — `getServerSession()` is the server-component equivalent (reads the same cookie).
-- Client-side: `contexts/new-auth-context.tsx` (`NewAuthProvider`/`useNewAuth`) is the real, actively-used auth provider (69+ call sites); `contexts/auth-context.tsx` (`AuthProvider`/`useAuth`) is a thin wrapper around it exposing a `User`/`hasPermission` shape (uses `ROLE_PERMISSIONS` from `types/user.ts`). Roles are `admin | manager | employee`.
-- Note: `contexts/new-auth-context.tsx` contains a large commented-out block near the end (old direct-Firestore implementation) — ignore it, only the top of the file (starting `'use client'` at line 1) is live code.
+- Client-side: `contexts/new-auth-context.tsx` (`NewAuthProvider`/`useNewAuth`) is the auth provider. Roles are `admin | manager | employee`.
 
 ### App Router structure
 
-- `app/api/**` — route handlers, grouped by feature (`attendance`, `payroll`, `leave`, `tasks`, `monitoring`, `productivity`, `performance`, `gamification`, `tools`, `webhooks/paystack`, etc.). Many `app/api/payroll/test-*` and `app/api/*/test*` routes are ad hoc debugging endpoints left in the tree, not part of the product surface — be cautious about relying on them.
-- `app/(pages)` — role-aware pages under `app/dashboard/{admin,manager,employee}`, plus a parallel, older `app/main/dashboard/{admin,manager,employee}` tree; check which one is actually linked/navigated to before editing — don't assume both are live.
-- `app/components`, `app/contexts` — app-scoped duplicates of the root `components/` and `contexts/` directories exist; check import paths (`@/components/...` vs `@/app/components/...`) carefully when editing shared UI.
+- `app/api/**` — route handlers, grouped by feature (`attendance`, `payroll`, `leave`, `tasks`, `monitoring`, `productivity`, `performance`, `gamification`, `tools`, `webhooks/paystack`, etc.).
+- `app/(pages)` — role-aware pages under `app/dashboard/{admin,manager,employee}`.
 - `components/ui` — shadcn/ui primitives (`components.json`: style "new-york", base color "neutral", icon library lucide). Feature components are organized by domain (`components/payroll`, `components/attendance`, `components/tasks`, `components/monitoring`, `components/electron`, etc.).
 - `types/` — one file per domain (`employee.ts`, `payroll.ts`, `attendance.ts`, `leave.ts`, `performance.ts`, `productivity.ts`, `user.ts` with `ROLE_PERMISSIONS`, `database.ts` for Supabase table shapes).
 

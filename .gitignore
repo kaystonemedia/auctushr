@@ -47,8 +47,6 @@ yarn-error.log*
 !/electron/dist/*.exe
 !/electron/dist/*.blockmap
 /tmp-logs/
-/kaystonehr-attendance-extension/
-/kaystonehr-attendance-extension.zip
 
 # typescript
 *.tsbuildinfo
@@ -69,3 +67,6 @@ firebase-debug.*.log
 .vercel
 
 .vercel
+
+# Installed packages of the browser extension (rebuilt from extension/package-lock.json)
+/extension/node_modules/
