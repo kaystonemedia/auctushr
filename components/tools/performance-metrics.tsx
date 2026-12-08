@@ -48,7 +48,12 @@ export function PerformanceMetrics() {
   const productivity = Math.max(0, Math.min(100, Math.round(electronProd?.productivityScore ?? activity.productivityScore ?? 0)))
   const focus = Math.max(
     0,
-    Math.min(100, Math.round(electronProd?.focusLevel ?? computeFocusLevel(activeMs, workSession.sessionDurationMs)))
+    Math.min(
+      100,
+      Math.round(
+        electronProd?.focusLevel ?? activity.focusLevel ?? computeFocusLevel(activeMs, workSession.sessionDurationMs)
+      )
+    )
   )
   const clientMinutes = activity.clientWorkMinutes || 0
 

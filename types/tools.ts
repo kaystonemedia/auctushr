@@ -48,6 +48,7 @@ export interface ToolsActivityStats {
   screenshotsCount: number
   activitiesCount: number
   productivityScore: number
+  focusLevel?: number
   clientWorkMinutes: number
 }
 

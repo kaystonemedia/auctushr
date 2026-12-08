@@ -85,6 +85,11 @@ function resolveAppBaseUrl() {
 // Initialize store for user settings and session data
 const store = new Store();
 
+// A gap of at least this long with no keyboard or mouse input counts as idle, in
+// full. Shorter gaps count as active. Pause (a break) also counts as idle. The web
+// app shows the same numbers because it mirrors the session this app sends.
+const IDLE_THRESHOLD_MS = 60 * 1000;
+
 /** When false, closing the window hides to tray instead of quitting. */
 app.isQuiting = false;
 
@@ -1360,11 +1365,7 @@ class AuctusMonitor {
     });
 
     ipcMain.handle('get-monitoring-status', () => {
-      const now = Date.now();
-      const sessionStart = store.get('sessionStartTime');
-      const sessionDuration = sessionStart ? now - new Date(sessionStart).getTime() : 0;
-      const currentIdleStreak = Math.max(0, now - this.lastActivity);
-      const idleTime = Math.min(sessionDuration, this.cumulativeIdleTime + currentIdleStreak);
+      const { sessionDuration, idleTime, currentIdleStreak } = this.getSessionTimes();
       
       return {
         isMonitoring: this.isMonitoring,
@@ -1376,7 +1377,7 @@ class AuctusMonitor {
         currentIdleStreak,
         screenshotsCount: this.screenshots.length,
         activityCount: this.activityData.length,
-        isActive: currentIdleStreak < 60000
+        isActive: currentIdleStreak < IDLE_THRESHOLD_MS
       };
     });
 
@@ -1403,12 +1404,7 @@ class AuctusMonitor {
 
     // Handle productivity data requests
     ipcMain.handle('get-productivity-data', () => {
-      const now = Date.now();
-      const sessionStart = store.get('sessionStartTime');
-      const sessionDuration = sessionStart ? now - new Date(sessionStart).getTime() : 0;
-      const currentIdleStreak = Math.max(0, now - this.lastActivity);
-      const idleTime = Math.min(sessionDuration, this.cumulativeIdleTime + currentIdleStreak);
-      const activeTime = Math.max(0, sessionDuration - idleTime);
+      const { sessionDuration, idleTime, activeTime } = this.getSessionTimes();
       const { productivityScore, focusLevel } = this.calculateSessionScores(sessionDuration, activeTime);
 
       return {
@@ -1769,9 +1765,7 @@ class AuctusMonitor {
       new Date(activity.timestamp) >= new Date(sessionStart)
     );
     
-    const currentIdleStreak = Math.max(0, now - this.lastActivity);
-    const idleTime = Math.min(sessionDuration, this.cumulativeIdleTime + currentIdleStreak);
-    const activeTime = Math.max(0, sessionDuration - idleTime);
+    const { idleTime, activeTime } = this.getSessionTimes(now);
     const { productivityScore: avgProductivity } = this.calculateSessionScores(sessionDuration, activeTime);
 
     const focusTime = sessionActivities.filter(act => act.focusLevel === 'focused').length * 30; // 30 seconds per activity
@@ -1807,12 +1801,14 @@ class AuctusMonitor {
     // Resuming after Pause keeps the existing session start
     const resumingStart = this.isPaused ? store.get('sessionStartTime') : null;
     const sessionStart = options.sessionStart || resumingStart || new Date().toISOString();
+    // The break that just ended counts as idle time in the resumed session
+    const breakMs = resumingStart && this.pausedAt ? Math.max(0, Date.now() - new Date(this.pausedAt).getTime()) : 0;
 
     this.isMonitoring = true;
     this.isPaused = false;
     this.pausedAt = null;
     this.lastActivity = Date.now();
-    if (!resumingStart) this.cumulativeIdleTime = 0;
+    this.cumulativeIdleTime = resumingStart ? this.cumulativeIdleTime + breakMs : 0;
     this.lastStatsTimestamp = Date.now();
     store.set('sessionStartTime', sessionStart); // Start session
 
@@ -2059,14 +2055,12 @@ class AuctusMonitor {
       try {
         const systemIdleMs = require('electron').powerMonitor.getSystemIdleTime() * 1000; // seconds -> ms
         const lastInputTimestamp = now - systemIdleMs;
-        if (!this.lastActivity || lastInputTimestamp > this.lastActivity) {
-          this.lastActivity = lastInputTimestamp;
-        }
+        this.markActivity(lastInputTimestamp);
       } catch (_) {
         // Fallback: consider window change as activity
         const windowChanged = activeWindow && activeWindow !== this.lastActiveWindow;
         if (windowChanged) {
-          this.lastActivity = now;
+          this.markActivity(now);
           this.lastActiveWindow = activeWindow;
         }
       }
@@ -2148,6 +2142,43 @@ class AuctusMonitor {
     }
     
     return Math.max(0, Math.min(100, score));
+  }
+
+  // Records new keyboard/mouse input. A gap of IDLE_THRESHOLD_MS or more since the
+  // previous input is added to the session's idle time.
+  markActivity(timestamp) {
+    if (!timestamp || timestamp <= this.lastActivity) return;
+    const gap = timestamp - this.lastActivity;
+    if (this.isMonitoring && gap >= IDLE_THRESHOLD_MS) {
+      this.cumulativeIdleTime += gap;
+    }
+    this.lastActivity = timestamp;
+  }
+
+  // Single source for session, idle and active time. Every screen in this app and
+  // the session sent to the web app (buildWorkSession) use it, so the Productivity
+  // and Focus Level percentages match everywhere.
+  getSessionTimes(now = Date.now()) {
+    const sessionStart = store.get('sessionStartTime');
+    const hasSession = Boolean(sessionStart) && (this.isMonitoring || this.isPaused);
+    const sessionDuration = hasSession ? Math.max(0, now - new Date(sessionStart).getTime()) : 0;
+    const currentIdleStreak = this.isMonitoring ? Math.max(0, now - this.lastActivity) : 0;
+
+    let idle = this.cumulativeIdleTime;
+    if (this.isMonitoring && currentIdleStreak >= IDLE_THRESHOLD_MS) {
+      idle += currentIdleStreak;
+    } else if (this.isPaused && this.pausedAt) {
+      idle += Math.max(0, now - new Date(this.pausedAt).getTime());
+    }
+
+    const idleTime = hasSession ? Math.min(sessionDuration, idle) : 0;
+    return {
+      sessionStart: hasSession ? sessionStart : null,
+      sessionDuration,
+      idleTime,
+      activeTime: Math.max(0, sessionDuration - idleTime),
+      currentIdleStreak,
+    };
   }
 
   // Single source for the Productivity and Focus Level percentages shown in the
@@ -2602,6 +2633,12 @@ class AuctusMonitor {
 
   pauseMonitoring() {
     if (this.isMonitoring) {
+      // Close any idle gap that was running; the break itself counts as idle from here
+      const now = Date.now();
+      if (now - this.lastActivity >= IDLE_THRESHOLD_MS) {
+        this.cumulativeIdleTime += now - this.lastActivity;
+      }
+      this.lastActivity = now;
       this.isMonitoring = false;
       this.isPaused = true;
       this.pausedAt = new Date().toISOString();
@@ -2918,22 +2955,12 @@ class AuctusMonitor {
       try {
         const systemIdleMs = require('electron').powerMonitor.getSystemIdleTime() * 1000; // seconds -> ms
         const lastInputTimestamp = now - systemIdleMs;
-        // Keep the most recent notion of last activity
-        if (!this.lastActivity || lastInputTimestamp > this.lastActivity) {
-          this.lastActivity = lastInputTimestamp;
-        }
+        this.markActivity(lastInputTimestamp);
       } catch (e) {
         // Fallback: keep existing lastActivity if powerMonitor not available
       }
 
-      const currentIdleStreak = Math.max(0, now - this.lastActivity);
-      const elapsedSinceLastStats = Math.max(0, now - (this.lastStatsTimestamp || now));
-      this.lastStatsTimestamp = now;
-      if (currentIdleStreak >= 60 * 1000) {
-        this.cumulativeIdleTime += elapsedSinceLastStats;
-      }
-      const idleTime = Math.min(sessionDuration, this.cumulativeIdleTime + currentIdleStreak);
-      const activeTime = Math.max(0, sessionDuration - idleTime);
+      const { idleTime, activeTime, currentIdleStreak } = this.getSessionTimes(now);
       const { productivityScore, focusLevel } = this.calculateSessionScores(sessionDuration, activeTime);
 
       // Calculate basic stats
@@ -2944,7 +2971,7 @@ class AuctusMonitor {
         screenshotCount: this.screenshots.length,
         activityCount: this.activityData.length,
         lastActivity: this.lastActivity,
-        isActive: currentIdleStreak < 60000, // Active if activity within last minute
+        isActive: currentIdleStreak < IDLE_THRESHOLD_MS, // Active if activity within last minute
         productivityScore,
         focusLevel,
         timestamp: now,
@@ -4147,11 +4174,8 @@ class AuctusMonitor {
 
   buildWorkSession() {
     const now = Date.now();
-    const sessionStart = store.get('sessionStartTime') || null;
-    const hasSession = Boolean(sessionStart) && (this.isMonitoring || this.isPaused);
-    const sessionDurationMs = hasSession ? Math.max(0, now - new Date(sessionStart).getTime()) : 0;
-    const currentIdleStreak = this.isMonitoring ? Math.max(0, now - this.lastActivity) : 0;
-    const idleDurationMs = Math.min(sessionDurationMs, this.cumulativeIdleTime + currentIdleStreak);
+    const { sessionStart, sessionDuration: sessionDurationMs, idleTime: idleDurationMs } = this.getSessionTimes(now);
+    const hasSession = Boolean(sessionStart);
 
     return {
       isMonitoring: hasSession,

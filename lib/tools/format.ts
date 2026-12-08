@@ -20,10 +20,11 @@ export function formatMinutesLabel(minutes: number) {
   return `${hours}h ${mins}m`
 }
 
-export function computeProductivityScore(activeMs: number, totalMs: number, clientWorkMs = 0) {
+// Same formula as calculateSessionScores in electron/main.js; keep the two in sync.
+// Client work time is shown separately and is not part of the score.
+export function computeProductivityScore(activeMs: number, totalMs: number) {
   if (totalMs <= 0) return 0
-  const numerator = activeMs + clientWorkMs
-  return Math.min(100, Math.round((numerator / totalMs) * 100))
+  return Math.min(100, Math.round((activeMs / totalMs) * 100))
 }
 
 // Same formula as calculateSessionScores in electron/main.js; keep the two in sync.

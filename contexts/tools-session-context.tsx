@@ -16,7 +16,7 @@ import {
   TOOLS_POLICY_STORAGE_KEY,
   TOOLS_WORK_SESSION_STORAGE_KEY,
 } from '@/lib/tools/constants'
-import { computeProductivityScore } from '@/lib/tools/format'
+import { computeFocusLevel, computeProductivityScore } from '@/lib/tools/format'
 import type {
   ClientWorkSession,
   ClientSessionType,
@@ -303,6 +303,7 @@ export function ToolsSessionProvider({ children }: { children: React.ReactNode }
       idleTime?: number
       activeTime?: number
       productivityScore?: number
+      focusLevel?: number
       screenshotCount?: number
     }) => {
       const sessionDuration = data.sessionDuration || 0
@@ -318,7 +319,8 @@ export function ToolsSessionProvider({ children }: { children: React.ReactNode }
         activeTimeMs: activeMs,
         idleTimeMs: idleMs,
         totalTimeMs: sessionDuration,
-        productivityScore: data.productivityScore || computeProductivityScore(activeMs, sessionDuration),
+        productivityScore: data.productivityScore ?? computeProductivityScore(activeMs, sessionDuration),
+        focusLevel: data.focusLevel ?? computeFocusLevel(activeMs, sessionDuration),
         screenshotsCount: data.screenshotCount ?? prev.screenshotsCount,
       }))
     }
@@ -605,6 +607,24 @@ export function ToolsSessionProvider({ children }: { children: React.ReactNode }
     persistLocal(workSession, clientSessions)
   }, [workSession, clientSessions, persistLocal])
 
+  // In a browser, score the live session (its own, or the one mirrored from the
+  // desktop app) with the same formulas the desktop app uses, so Productivity and
+  // Focus Level match it and update every second instead of every 20s.
+  const liveActivity = useMemo<ToolsActivityStats>(() => {
+    if (isElectronEnv || !workSession.isMonitoring) return activity
+    const totalMs = workSession.sessionDurationMs
+    const idleMs = Math.min(totalMs, workSession.idleDurationMs)
+    const activeMs = Math.max(0, totalMs - idleMs)
+    return {
+      ...activity,
+      activeTimeMs: activeMs,
+      idleTimeMs: idleMs,
+      totalTimeMs: totalMs,
+      productivityScore: computeProductivityScore(activeMs, totalMs),
+      focusLevel: computeFocusLevel(activeMs, totalMs),
+    }
+  }, [activity, isElectronEnv, workSession.isMonitoring, workSession.sessionDurationMs, workSession.idleDurationMs])
+
   const value: ToolsSessionContextValue = {
     policy,
     workSession,
@@ -612,7 +632,7 @@ export function ToolsSessionProvider({ children }: { children: React.ReactNode }
     activeClientSession,
     workState,
     taskStats,
-    activity,
+    activity: liveActivity,
     isElectronEnv,
     startWork,
     stopWork,

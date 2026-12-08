@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { authenticateRequest } from '@/lib/api-auth'
 import { supabaseAdmin } from '@/lib/supabase/admin'
-import { computeProductivityScore } from '@/lib/tools/format'
+import { computeFocusLevel, computeProductivityScore } from '@/lib/tools/format'
 
 export async function GET(request: Request) {
   try {
@@ -78,11 +78,9 @@ export async function GET(request: Request) {
       .reduce((sum, s) => sum + (s.durationMinutes || 0), 0)
 
     const activeTimeMs = Math.max(0, sessionDurationMs - idleDurationMs)
-    const productivityScore = computeProductivityScore(
-      activeTimeMs,
-      sessionDurationMs || activeTimeMs + clientWorkMinutes * 60 * 1000,
-      clientWorkMinutes * 60 * 1000
-    )
+    // Same scores the desktop app shows for this session (see lib/tools/format.ts)
+    const productivityScore = computeProductivityScore(activeTimeMs, sessionDurationMs)
+    const focusLevel = computeFocusLevel(activeTimeMs, sessionDurationMs)
 
     return NextResponse.json({
       success: true,
@@ -94,6 +92,7 @@ export async function GET(request: Request) {
         screenshotsCount,
         activitiesCount,
         productivityScore,
+        focusLevel,
         clientWorkMinutes,
       },
       lastMonitoringSync: metadata.lastMonitoringSync || null,
