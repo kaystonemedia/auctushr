@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { profileNeedsPasswordSetup } from '@/lib/migrated-profile'
 import { isSameOriginRequest } from '@/lib/request-origin'
+import { sharedRateLimit, tooManyRequests } from '@/lib/rate-limit-shared'
 
 export const dynamic = 'force-dynamic'
 
@@ -20,6 +21,12 @@ export async function POST(request: Request) {
         { error: 'Email and password are required' },
         { status: 400 }
       )
+    }
+
+    // Guessing one account's password from many addresses is limited per email too
+    const emailLimit = await sharedRateLimit(`login-email:${normalizedEmail}`, 15 * 60, 10)
+    if (!emailLimit.allowed) {
+      return tooManyRequests(emailLimit.resetAt)
     }
 
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL

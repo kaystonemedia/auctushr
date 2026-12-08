@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import type { NextRequest } from "next/server"
-import { rateLimit } from '@/lib/rate-limit'
+import { getClientIP, rateLimit } from '@/lib/rate-limit'
+import { sharedRateLimit, tooManyRequests } from '@/lib/rate-limit-shared'
 
 // Add paths that don't require authentication
 const publicPaths = [
@@ -17,8 +18,28 @@ const publicPaths = [
   "/api/status"
 ]
 
+// Sign-in endpoints that can be used to guess passwords or invite codes. Their limit
+// is shared by every server instance (kept in the database), unlike the in-memory
+// limits below which reset per instance.
+const SIGN_IN_ENDPOINTS = [
+  "/api/auth/login",
+  "/api/auth/first-time-password",
+  "/api/auth/forgot-password",
+  "/api/auth/change-password",
+  "/api/auth/register",
+  "/api/auth/session",
+  "/api/auth/preflight",
+]
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl
+
+  if (request.method !== 'GET' && SIGN_IN_ENDPOINTS.includes(pathname)) {
+    const limit = await sharedRateLimit(`auth-ip:${getClientIP(request)}`, 60, 10)
+    if (!limit.allowed) {
+      return tooManyRequests(limit.resetAt)
+    }
+  }
 
 
   if (pathname === '/test-chunk' || pathname.startsWith('/test-chunk/')) {
