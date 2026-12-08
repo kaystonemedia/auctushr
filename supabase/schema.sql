@@ -1154,15 +1154,34 @@ drop policy if exists "email_logs_admin_only" on public.email_logs;
 create policy "email_logs_admin_only" on public.email_logs
 for all using (public.is_admin()) with check (public.is_admin());
 
+-- =====================================================
+-- monitoring_events (screenshots, work sessions, activity)
+-- =====================================================
+-- Everyone can read their own events; admins and the employee's own manager can read
+-- theirs. Only admins and that manager can add, change or delete events, so an
+-- employee cannot delete or edit their own screenshots. The app writes these rows
+-- from server routes, which are not affected.
 drop policy if exists "monitoring_events_owner_manager_admin" on public.monitoring_events;
-create policy "monitoring_events_owner_manager_admin" on public.monitoring_events
-for all using (
-  employee_id = (select id from public.profiles where auth_user_id = auth.uid())
-  or public.is_manager_or_admin()
-) with check (
-  employee_id = (select id from public.profiles where auth_user_id = auth.uid())
-  or public.is_manager_or_admin()
+drop policy if exists "monitoring_events_read" on public.monitoring_events;
+drop policy if exists "monitoring_events_staff_write" on public.monitoring_events;
+drop policy if exists "monitoring_events_staff_update" on public.monitoring_events;
+drop policy if exists "monitoring_events_staff_delete" on public.monitoring_events;
+
+create policy "monitoring_events_read" on public.monitoring_events
+for select using (
+  employee_id = public.current_profile_id()
+  or public.can_manage_employee(employee_id)
 );
+
+create policy "monitoring_events_staff_write" on public.monitoring_events
+for insert with check (public.can_manage_employee(employee_id));
+
+create policy "monitoring_events_staff_update" on public.monitoring_events
+for update using (public.can_manage_employee(employee_id))
+with check (public.can_manage_employee(employee_id));
+
+create policy "monitoring_events_staff_delete" on public.monitoring_events
+for delete using (public.can_manage_employee(employee_id));
 
 drop policy if exists "legacy_dump_admin_only" on public.legacy_firestore_dump;
 create policy "legacy_dump_admin_only" on public.legacy_firestore_dump

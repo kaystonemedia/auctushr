@@ -47,11 +47,16 @@ async function resolveTargetProfileId(
 
   const { data, error } = await supabaseAdmin
     .from('profiles')
-    .select('id, auth_user_id')
+    .select('id, auth_user_id, manager_id')
     .or(`id.eq.${requestedUserId},auth_user_id.eq.${requestedUserId}`)
     .maybeSingle()
 
   if (error || !data) {
+    return null
+  }
+
+  // A manager may only sync attendance for their own team
+  if (actingUser.role === 'manager' && data.manager_id !== actingUser.profileId) {
     return null
   }
 
@@ -70,7 +75,7 @@ export async function POST(request: NextRequest) {
     }
     const authResult = await authenticateRequest(request)
     if (authResult.error || !authResult.user) {
-      return authResult.error
+      return authResult.error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
     const { session: activitySession, userId } = await request.json()

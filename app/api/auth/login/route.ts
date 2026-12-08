@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { supabaseAdmin } from '@/lib/supabase/admin'
-import { isMigratedFirestoreProfile, profileNeedsPasswordSetup } from '@/lib/migrated-profile'
+import { profileNeedsPasswordSetup } from '@/lib/migrated-profile'
 import { isSameOriginRequest } from '@/lib/request-origin'
 
 export const dynamic = 'force-dynamic'
@@ -40,19 +40,10 @@ export async function POST(request: Request) {
         .eq('email', normalizedEmail)
         .maybeSingle()
 
+      // A failed sign-in never changes the account: it used to mark migrated
+      // accounts as needing a new password, so anyone typing a wrong password
+      // could lock the owner out until an admin re-sent their invite
       if (profile && profileNeedsPasswordSetup(profile)) {
-        const isMigrated = isMigratedFirestoreProfile(profile.metadata)
-        if (isMigrated && profile.has_password) {
-          await supabaseAdmin
-            .from('profiles')
-            .update({
-              has_password: false,
-              requires_password_change: true,
-              updated_at: new Date().toISOString()
-            })
-            .eq('id', profile.id)
-        }
-
         return NextResponse.json(
           { error: 'ACCOUNT_NOT_INITIALIZED' },
           { status: 409 }

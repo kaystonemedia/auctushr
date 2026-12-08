@@ -316,6 +316,35 @@ create trigger protect_kpi_score_columns
 before update on public.kpi_scores
 for each row execute function public.protect_kpi_score_columns();
 
+-- =====================================================
+-- monitoring_events (screenshots, work sessions, activity)
+-- =====================================================
+-- Everyone can read their own events; admins and the employee's own manager can read
+-- theirs. Only admins and that manager can add, change or delete events, so an
+-- employee cannot delete or edit their own screenshots. The app writes these rows
+-- from server routes, which are not affected.
+drop policy if exists "monitoring_events_owner_manager_admin" on public.monitoring_events;
+drop policy if exists "monitoring_events_read" on public.monitoring_events;
+drop policy if exists "monitoring_events_staff_write" on public.monitoring_events;
+drop policy if exists "monitoring_events_staff_update" on public.monitoring_events;
+drop policy if exists "monitoring_events_staff_delete" on public.monitoring_events;
+
+create policy "monitoring_events_read" on public.monitoring_events
+for select using (
+  employee_id = public.current_profile_id()
+  or public.can_manage_employee(employee_id)
+);
+
+create policy "monitoring_events_staff_write" on public.monitoring_events
+for insert with check (public.can_manage_employee(employee_id));
+
+create policy "monitoring_events_staff_update" on public.monitoring_events
+for update using (public.can_manage_employee(employee_id))
+with check (public.can_manage_employee(employee_id));
+
+create policy "monitoring_events_staff_delete" on public.monitoring_events
+for delete using (public.can_manage_employee(employee_id));
+
 -- After running, look for rows that may have been changed by their own employee:
 --   select id, employee_id, status, approved_by, updated_at from public.leave_requests
 --   where status = 'approved' and (approved_by is null or approved_by = employee_id)

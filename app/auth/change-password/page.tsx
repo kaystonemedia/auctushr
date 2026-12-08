@@ -70,14 +70,9 @@ export default function ChangePasswordPage() {
         throw new Error(payload.error || 'Failed to change password')
       }
 
-      // Redirect based on role
-      if (user.role === 'admin') {
-        router.push('/admin/dashboard')
-      } else if (user.role === 'manager') {
-        router.push('/manager/dashboard')
-      } else {
-        router.push('/dashboard')
-      }
+      // Every role's home is /dashboard. A full load re-reads the profile, so the
+      // cleared "must change password" flag takes effect.
+      window.location.assign('/dashboard')
     } catch (error: any) {
       console.error('Error changing password:', error)
       setError(error.message || 'Failed to change password')

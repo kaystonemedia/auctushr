@@ -116,7 +116,12 @@ export function NewAuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (isLoading) return
-    if (pathname?.startsWith('/auth/') && user) {
+    // Users who must change their password stay on that page until they do
+    if (user && requiresPasswordChange) {
+      if (pathname !== '/auth/change-password') router.push('/auth/change-password')
+      return
+    }
+    if (pathname?.startsWith('/auth/') && user && pathname !== '/auth/change-password') {
       router.push('/dashboard')
       return
     }
@@ -135,7 +140,7 @@ export function NewAuthProvider({ children }: { children: React.ReactNode }) {
         router.push('/unauthorized')
       }
     }
-  }, [user, isLoading, pathname, router])
+  }, [user, isLoading, pathname, router, requiresPasswordChange])
 
   const login = async (email: string, password: string, isPasswordSetup = false, inviteToken?: string) => {
     // Don't toggle the global isLoading here: the sign-in page swaps to a spinner

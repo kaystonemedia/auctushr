@@ -175,8 +175,12 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: 'Screenshot not found' }, { status: 404 })
     }
 
+    // Employees can see their screenshots but not delete them (that would let them
+    // hide monitoring); only an admin or the employee's own manager can
     const owner = await findProfile(event.employee_id)
-    if (!owner || !canAccessEmployee(owner, authResult.user)) {
+    const user = authResult.user
+    const isSelf = owner && (owner.id === user.profileId || (owner.auth_user_id && owner.auth_user_id === user.uid))
+    if (!owner || isSelf && user.role !== 'admin' || !canAccessEmployee(owner, user)) {
       return NextResponse.json({ error: 'Not authorized' }, { status: 403 })
     }
 

@@ -1,7 +1,6 @@
 "use client"
 
 import { useState } from 'react'
-import { Logo } from '@/components/logo'
 import Link from 'next/link'
 
 export default function ForgotPasswordPage() {
@@ -37,17 +36,11 @@ export default function ForgotPasswordPage() {
   }
 
   return (
-    <div className="flex min-h-screen">
-      {/* Left sidebar */}
-      <div className="w-1/3 bg-[#0f172a] text-white p-8 flex flex-col">
-        <div className="mb-16">
-          <Logo />
-        </div>
-      </div>
-
-      {/* Right content */}
-      <div className="w-2/3 p-8 flex items-center justify-center">
-        <div className="w-full max-w-md">
+    // Same frame as the sign-in page: fill the space under the layout's logo header
+    // (min-h-screen here added a full screen below the header and made the page
+    // scroll; the old sidebar repeated the logo and squeezed the form on phones)
+    <div className="flex flex-1 items-center justify-center bg-gray-50 px-4 pb-24 sm:px-6 lg:px-8">
+      <div className="w-full max-w-md">
           <div className="text-right mb-8">
             <p className="text-gray-600">
               Remember your password?{" "}
@@ -104,7 +97,6 @@ export default function ForgotPasswordPage() {
               {loading ? 'Sending...' : 'Send reset link'}
             </button>
           </form>
-        </div>
       </div>
     </div>
   )

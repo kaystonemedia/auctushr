@@ -25,13 +25,20 @@ export interface OnboardingInviteResult {
   error?: string
 }
 
-// Links in invite emails always point at the production domain, except when the
-// app is running locally so invites can be tested end to end on localhost.
+// Links in invite emails point at NEXT_PUBLIC_APP_URL when it is a public https
+// address, else at the production domain. When the app runs locally, the request
+// origin is used so invites can be tested end to end on localhost.
 const PRODUCTION_APP_URL = 'https://www.auctushr.com'
+const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/
 
 function getAppBaseUrl(origin?: string): string {
-  if (origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+  if (origin && LOCAL_ORIGIN.test(origin)) {
     return origin
+  }
+  const configured = (process.env.NEXT_PUBLIC_APP_URL || '').trim().replace(/\/+$/, '')
+  // .env.example sets a localhost URL; never put that in a real email
+  if (configured.startsWith('https://') && !LOCAL_ORIGIN.test(configured)) {
+    return configured
   }
   return PRODUCTION_APP_URL
 }
