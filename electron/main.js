@@ -8,6 +8,7 @@ const http = require('http');
 const crypto = require('crypto');
 const screenshotDesktop = require('screenshot-desktop');
 const windowStateKeeper = require('electron-window-state');
+const { createSecureStore } = require('./secure-store');
 const {
   applyAuthSession,
   restoreStoredAuth
@@ -104,7 +105,8 @@ function resolveAppBaseUrl() {
 }
 
 // Initialize store for user settings and session data
-const store = new Store();
+// Login tokens in the settings file are encrypted (see secure-store.js)
+const store = createSecureStore(new Store());
 
 // A gap of at least this long with no keyboard or mouse input counts as idle, in
 // full. Shorter gaps count as active. Pause (a break) also counts as idle. The web
@@ -1958,19 +1960,31 @@ class AuctusMonitor {
   }
 
   // Apply blur effect to screenshot for privacy
+  // The consent screen promises blurred screenshots when this is on. Shrinking the
+  // image to 1/12 and enlarging it again makes text unreadable but keeps the layout.
   async applyBlurToScreenshot(dataUrl) {
+    const { nativeImage } = require('electron');
+    const image = nativeImage.createFromDataURL(dataUrl);
+    const { width, height } = image.getSize();
+    if (!width || !height) {
+      throw new Error('Could not read the screenshot to blur it');
+    }
+    const small = image.resize({ width: Math.max(1, Math.round(width / 12)), quality: 'good' });
+    return small.resize({ width, height, quality: 'good' }).toDataURL();
+  }
+
+  // The settings file keeps screenshot details only; the image itself stays in the
+  // screenshot file (and in memory for this session), not in plain settings JSON.
+  saveScreenshotList() {
+    store.set('screenshots', this.screenshots.map(({ dataUrl, ...details }) => details));
+  }
+
+  screenshotDataUrl(screenshot) {
+    if (screenshot.dataUrl) return screenshot.dataUrl;
     try {
-      // Create an offscreen canvas to apply blur effect
-      const canvas = new (require('canvas'))();
-      const ctx = canvas.getContext('2d');
-      
-      // For now, return the original data with a note about privacy level
-      // In a production app, you would implement actual image blurring here
-      console.log('Privacy blur applied to screenshot');
-      return dataUrl;
-    } catch (error) {
-      console.log('Blur effect not available, returning original screenshot');
-      return dataUrl;
+      return `data:image/png;base64,${fs.readFileSync(screenshot.filePath).toString('base64')}`;
+    } catch {
+      return null;
     }
   }
 
@@ -1999,10 +2013,11 @@ class AuctusMonitor {
     const cutoffTime = Date.now() - retentionMs;
     
     // Clean old screenshots
-    this.screenshots = this.screenshots.filter(screenshot => 
+    this.screenshots = this.screenshots.filter(screenshot =>
       new Date(screenshot.timestamp).getTime() > cutoffTime
     );
-    store.set('screenshots', this.screenshots);
+    this.saveScreenshotList();
+    this.deleteOldScreenshotFiles(cutoffTime);
     
     // Clean old activity data
     this.activityData = this.activityData.filter(activity => 
@@ -2857,6 +2872,34 @@ class AuctusMonitor {
   }
 
   // Screenshot functionality with feedback
+  // The consent screen promises deletion after the retention period. Only files this
+  // app wrote (screenshot_*.png in the dated folders) are removed.
+  deleteOldScreenshotFiles(cutoffTime) {
+    const root = this.screenshotsDir;
+    if (!root || !fs.existsSync(root)) return;
+    let removed = 0;
+    for (const folder of fs.readdirSync(root, { withFileTypes: true })) {
+      if (!folder.isDirectory() || !/^\d{4}-\d{2}-\d{2}$/.test(folder.name)) continue;
+      const dir = path.join(root, folder.name);
+      for (const name of fs.readdirSync(dir)) {
+        if (!/^screenshot_.*\.png$/.test(name)) continue;
+        const file = path.join(dir, name);
+        try {
+          if (fs.statSync(file).mtimeMs < cutoffTime) {
+            fs.unlinkSync(file);
+            removed++;
+          }
+        } catch (error) {
+          console.warn('Could not delete old screenshot:', name, error.message);
+        }
+      }
+      try {
+        if (fs.readdirSync(dir).length === 0) fs.rmdirSync(dir);
+      } catch (_) {}
+    }
+    if (removed) console.log(`Deleted ${removed} screenshot files older than the retention period`);
+  }
+
   async takeScreenshot() {
     if (!this.privacySettings.allowScreenshots) {
       const error = 'Screenshots are disabled in privacy settings';
@@ -2879,7 +2922,7 @@ class AuctusMonitor {
 
       let screenshotData = `data:image/png;base64,${imageBuffer.toString('base64')}`;
         
-        // Apply blur if enabled
+        // Apply blur if enabled (if blurring fails the screenshot is not kept)
         if (this.privacySettings.blurScreenshots) {
           screenshotData = await this.applyBlurToScreenshot(screenshotData);
         }
@@ -2889,7 +2932,7 @@ class AuctusMonitor {
         const filePath = path.join(this.todayScreenshotsDir, filename);
         
         // Save the actual image file
-        const base64Data = screenshotData.replace(/^data:image\/png;base64,/, '');
+        const base64Data = screenshotData.replace(/^data:image\/[a-z]+;base64,/, '');
         const fileBuffer = Buffer.from(base64Data, 'base64');
         fs.writeFileSync(filePath, fileBuffer);
         
@@ -2914,8 +2957,8 @@ class AuctusMonitor {
           this.screenshots = this.screenshots.slice(-50);
         }
 
-        // Save to local storage
-        store.set('screenshots', this.screenshots);
+        // Save to local storage (details only)
+        this.saveScreenshotList();
         
         // Send success feedback
         this.mainWindow?.webContents.send('screenshot-taken', screenshot);
@@ -3301,7 +3344,7 @@ class AuctusMonitor {
               userId: this.userData.id,
               timestamp: screenshot.timestamp,
               filename: screenshot.filename,
-              base64Data: screenshot.dataUrl,
+              base64Data: this.screenshotDataUrl(screenshot),
               metadata: {
                 activeWindow: screenshot.activeWindow,
                 productivity_score: screenshot.productivity_score || 0,
@@ -3318,7 +3361,7 @@ class AuctusMonitor {
         }
         
         // Update stored screenshots
-        store.set('screenshots', this.screenshots);
+        this.saveScreenshotList();
         
       } catch (error) {
         console.error('Failed to sync screenshot data:', error);

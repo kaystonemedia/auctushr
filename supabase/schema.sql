@@ -790,6 +790,11 @@ for update using (
 create policy "attendance_delete_manager_admin" on public.attendance_records
 for delete using (public.can_manage_employee(employee_id, manager_id));
 
+-- Location points recorded while an employee is checked in (written by the
+-- attendance page's location tracking; before, they were silently dropped)
+alter table if exists public.attendance_records
+  add column if not exists location_history jsonb not null default '[]'::jsonb;
+
 create or replace function public.protect_attendance_columns()
 returns trigger
 language plpgsql
@@ -807,8 +812,14 @@ begin
       using errcode = '42501';
   end if;
 
-  if (to_jsonb(new) - 'notes' - 'flags' - 'updated_at')
-     is distinct from (to_jsonb(old) - 'notes' - 'flags' - 'updated_at') then
+  -- Location tracking during the day only ever adds points.
+  if not (coalesce(new.location_history, '[]'::jsonb) @> coalesce(old.location_history, '[]'::jsonb)) then
+    raise exception 'Attendance location history can only be added to'
+      using errcode = '42501';
+  end if;
+
+  if (to_jsonb(new) - 'notes' - 'flags' - 'location_history' - 'updated_at')
+     is distinct from (to_jsonb(old) - 'notes' - 'flags' - 'location_history' - 'updated_at') then
     raise exception 'Only a manager or an administrator can change attendance times, status or approval'
       using errcode = '42501';
   end if;

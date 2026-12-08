@@ -29,6 +29,7 @@
     "files": [
       "main.js",
       "supabase-session.js",
+      "secure-store.js",
       "preload.js",
       "consent-preload.js",
       "dialog-preload.js",

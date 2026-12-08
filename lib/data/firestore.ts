@@ -133,7 +133,8 @@ const TABLE_FIELD_TO_DB: Record<string, Record<string, string>> = {
     approvedAt: 'approved_at',
     totalHours: 'total_hours',
     activeTime: 'active_time_minutes',
-    idleTimeTotal: 'idle_time_minutes'
+    idleTimeTotal: 'idle_time_minutes',
+    locationHistory: 'location_history'
   },
   departments: {
     managerId: 'manager_profile_id',
@@ -466,6 +467,7 @@ const ATTENDANCE_RECORDS_COLUMNS = new Set([
   'approved_at',
   'notes',
   'flags',
+  'location_history',
   'created_at',
   'updated_at'
 ])
@@ -676,6 +678,16 @@ function flattenOfficeLocationForDb(record: Record<string, any>): Record<string,
   return flat
 }
 
+// Fields with no column are dropped. Say so once per table and field, so a lost write
+// shows up in the console instead of failing silently.
+const warnedDroppedFields = new Set<string>()
+function warnDroppedField(table: string, field: string) {
+  const key = `${table}.${field}`
+  if (warnedDroppedFields.has(key)) return
+  warnedDroppedFields.add(key)
+  console.warn(`Data layer: "${field}" has no column in ${table} and was not saved`)
+}
+
 function convertRecordToDb(record: Record<string, any>, table?: string): Record<string, any> {
   const converted: Record<string, any> = {}
   const paymentExtras: Record<string, any> =
@@ -735,6 +747,7 @@ function convertRecordToDb(record: Record<string, any>, table?: string): Record<
     }
 
     if (table === 'attendance_records' && !ATTENDANCE_RECORDS_COLUMNS.has(dbKey)) {
+      warnDroppedField(table, key)
       continue
     }
 
@@ -742,6 +755,8 @@ function convertRecordToDb(record: Record<string, any>, table?: string): Record<
       // Out-of-schema field. Either stash it under metadata or drop it.
       if (stashIntoMetadata && dbKey !== 'metadata') {
         metadataExtras[key] = value
+      } else if (dbKey !== 'metadata') {
+        warnDroppedField(table || 'unknown', key)
       }
       continue
     }

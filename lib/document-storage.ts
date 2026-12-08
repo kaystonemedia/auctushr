@@ -137,59 +137,21 @@ class DocumentStorageService {
         provider: this.provider
       }
 
-      // Check if this is a re-upload (same name, same owner)
-      let version = 1
-      let previousVersionId: string | undefined = undefined
-      if (options.ownerId) {
-        const existingQuery = query(
-          collection(db, 'documents'),
-          where('name', '==', file.name),
-          where('ownerId', '==', options.ownerId),
-          orderBy('version', 'desc'),
-          limit(1)
-        )
-        const existingSnapshot = await getDocs(existingQuery)
-        if (!existingSnapshot.empty) {
-          const existingDoc = existingSnapshot.docs[0].data() as DocumentMetadata
-          version = (existingDoc.version || 1) + 1
-          previousVersionId = existingDoc.id
-        }
-      }
-
-      // Store metadata in Firestore
-      const metadata: DocumentMetadata = {
-        id: this.generateDocumentId(),
-        name: file.name,
-        size: file.size,
-        type: file.type,
-        url,
-        path: filePath,
-        provider: this.provider,
-        uploadedBy,
-        uploadedAt: new Date(),
-        ownerId: options.ownerId || uploadedBy, // Default to uploader if not specified
-        department: options.department,
-        version,
-        previousVersionId
-      }
-
-      await setDoc(doc(db, 'documents', metadata.id), metadata)
-
+      // The document record is saved by the caller (DocumentService.createDocument).
+      // A second record used to be written here with a made-up id.
       // Audit: document upload
       await safeLogAudit('document.upload', {
         actorId: uploadedBy,
         targetType: 'document',
-        targetId: metadata.id,
+        targetId: filePath,
         outcome: 'success',
         metadata: {
           path: filePath,
           provider: this.provider,
           size: file.size,
           type: file.type,
-          ownerId: metadata.ownerId,
-          department: metadata.department,
-          version: metadata.version,
-          previousVersionId: metadata.previousVersionId
+          ownerId: options.ownerId || uploadedBy,
+          department: options.department
         }
       })
 
