@@ -3,10 +3,25 @@ import { authenticateRequest } from '@/lib/api-auth'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { buildProductivityUpsert, toRecordDate } from '@/lib/productivity-records-helpers'
 
-function resolveProfileId(requestedId: string, authProfileId: string, role: string) {
-  if (requestedId === authProfileId) return authProfileId
-  if (['admin', 'manager'].includes(role)) return requestedId
-  return null
+type AuthUser = { profileId: string; uid: string; role: string }
+
+// Screenshots are visible to the person, admins, and that person's own manager.
+// Previously any manager could pass any employee's id.
+function canAccessEmployee(
+  profile: { id: string; auth_user_id?: string | null; manager_id?: string | null },
+  user: AuthUser
+) {
+  if (profile.id === user.profileId || (profile.auth_user_id && profile.auth_user_id === user.uid)) return true
+  if (user.role === 'admin') return true
+  return user.role === 'manager' && profile.manager_id === user.profileId
+}
+
+async function findProfile(idOrUid: string) {
+  const columns = 'id, auth_user_id, manager_id'
+  const { data: byId } = await supabaseAdmin.from('profiles').select(columns).eq('id', idOrUid).maybeSingle()
+  if (byId) return byId
+  const { data: byUid } = await supabaseAdmin.from('profiles').select(columns).eq('auth_user_id', idOrUid).maybeSingle()
+  return byUid
 }
 
 export async function POST(request: NextRequest) {
@@ -26,18 +41,12 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const targetId = resolveProfileId(userId, authResult.user.profileId, authResult.user.role)
-    if (!targetId) {
-      return NextResponse.json({ error: 'Not authorized' }, { status: 403 })
-    }
-
-    const { data: profile } = await supabaseAdmin
-      .from('profiles')
-      .select('id')
-      .or(`id.eq.${targetId},auth_user_id.eq.${targetId}`)
-      .maybeSingle()
+    const profile = await findProfile(String(userId))
     if (!profile) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 })
+    }
+    if (!canAccessEmployee(profile, authResult.user)) {
+      return NextResponse.json({ error: 'Not authorized' }, { status: 403 })
     }
 
     const screenshotPayload = {
@@ -101,18 +110,12 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'userId parameter is required' }, { status: 400 })
     }
 
-    const targetId = resolveProfileId(userId, authResult.user.profileId, authResult.user.role)
-    if (!targetId) {
-      return NextResponse.json({ error: 'Not authorized' }, { status: 403 })
-    }
-
-    const { data: profile } = await supabaseAdmin
-      .from('profiles')
-      .select('id')
-      .or(`id.eq.${targetId},auth_user_id.eq.${targetId}`)
-      .maybeSingle()
+    const profile = await findProfile(String(userId))
     if (!profile) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 })
+    }
+    if (!canAccessEmployee(profile, authResult.user)) {
+      return NextResponse.json({ error: 'Not authorized' }, { status: 403 })
     }
 
     let query = supabaseAdmin
@@ -172,10 +175,8 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: 'Screenshot not found' }, { status: 404 })
     }
 
-    if (
-      event.employee_id !== authResult.user.profileId &&
-      !['admin', 'manager'].includes(authResult.user.role)
-    ) {
+    const owner = await findProfile(event.employee_id)
+    if (!owner || !canAccessEmployee(owner, authResult.user)) {
       return NextResponse.json({ error: 'Not authorized' }, { status: 403 })
     }
 

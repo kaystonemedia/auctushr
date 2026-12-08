@@ -70,12 +70,19 @@ export async function GET(request: NextRequest) {
     const { data, error } = await query.limit(200)
     if (error) throw error
 
-    const records = (data || []).map((row) => mapAttendanceRowToClient(row as AttendanceRow))
+    const rows = (data || []) as AttendanceRow[]
+    const records = rows.map((row) => mapAttendanceRowToClient(row))
     const today = todayDateString()
-    const todayRecord =
-      records.find((r) => r.employeeId === authResult.user!.profileId && r.date === today) ||
-      records.find((r) => r.employeeId === targetId && (!date || r.date === date)) ||
-      null
+    // Match on the raw 'YYYY-MM-DD' column: the mapped record's date is a Date
+    // object, so comparing it to a string never matched and the page always
+    // offered Check In again instead of Check Out.
+    const rowDate = (row: AttendanceRow) => String(row.date).slice(0, 10)
+    const todayIndex = (() => {
+      const own = rows.findIndex((row) => row.employee_id === authResult.user!.profileId && rowDate(row) === today)
+      if (own !== -1) return own
+      return rows.findIndex((row) => row.employee_id === targetId && (!date || rowDate(row) === date))
+    })()
+    const todayRecord = todayIndex === -1 ? null : records[todayIndex]
 
     return NextResponse.json({ records, todayRecord, date: date || today })
   } catch (error) {
