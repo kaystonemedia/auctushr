@@ -65,7 +65,7 @@ export function DesktopAppPopup({ isOpen, onClose }: DesktopAppPopupProps) {
       iframe.src = protocolUrl
 
       let didLaunch = false
-      let fallbackTimeout: ReturnType<typeof setTimeout>
+      let fallbackTimeout: ReturnType<typeof setTimeout> | undefined = undefined
 
       const cleanup = () => {
         window.removeEventListener('blur', handleLaunchSuccess)

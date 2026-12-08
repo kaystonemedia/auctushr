@@ -131,6 +131,10 @@ const DialogFooter = ({
   />
 )
 
+DialogContent.displayName = DialogPrimitive.Content.displayName
+DialogTitle.displayName = DialogPrimitive.Title.displayName
+DialogDescription.displayName = DialogPrimitive.Description.displayName
+
 export {
   Dialog,
   DialogClose,

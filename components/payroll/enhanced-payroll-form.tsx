@@ -74,24 +74,6 @@ export function EnhancedPayrollForm({ employee, onSuccess, onCancel }: EnhancedP
   
   const [productivityService, setProductivityService] = useState<ProductivityService | null>(null)
 
-  // Debug: Log employee data received by the form
-  console.log('EnhancedPayrollForm received employee:', employee);
-
-  // Validation check
-  if (!employee || !employee.id || !employee.name) {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle>Error</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="p-4 text-center text-red-600">
-            Invalid employee data. Please try again.
-          </div>
-        </CardContent>
-      </Card>
-    )
-  }
 
   const calculatePayroll = async () => {
     if (!baseSalary || baseSalary <= 0) {
@@ -512,6 +494,22 @@ export function EnhancedPayrollForm({ employee, onSuccess, onCancel }: EnhancedP
       return () => clearTimeout(timeoutId)
     }
   }, [baseSalary])
+
+  // Checked after the hooks: returning before them broke React's rules of hooks
+  if (!employee || !employee.id || !employee.name) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>Error</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="p-4 text-center text-red-600">
+            Invalid employee data. Please try again.
+          </div>
+        </CardContent>
+      </Card>
+    )
+  }
 
   return (
     <Card className="w-full max-w-4xl">

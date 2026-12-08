@@ -23,9 +23,9 @@ npm test                     # Node's built-in test runner over tests/**/*.test.
 npm run typecheck            # tsc --noEmit (clean; type errors also fail npm run build and CI)
 ```
 
-Tests import modules by relative path with the `.ts` extension, so only modules without `@/` imports can be tested directly for now. CI (`.github/workflows/ci.yml`) runs tests, build and typecheck on every push.
+Tests import modules by relative path with the `.ts` extension, so only modules without `@/` imports can be tested directly for now. CI (`.github/workflows/ci.yml`) runs lint, tests, build and typecheck on every push.
 
-`next.config.ts` type-checks during `npm run build` (type errors fail the build) but sets `eslint.ignoreDuringBuilds: true`, because lint still has many old errors. ESLint rules for unused vars, `no-explicit-any`, and exhaustive-deps are also turned off project-wide (`.eslintrc.json`).
+`npm run build` fails on type errors and lint errors. `eslint.config.mjs` is the only ESLint config: unused vars, `no-explicit-any` and unescaped entities are warnings (many old hits), everything else in `next/core-web-vitals` and `next/typescript` is an error.
 
 ## Architecture
 

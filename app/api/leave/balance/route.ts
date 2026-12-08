@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
 
     const { searchParams } = new URL(request.url)
     const year = Number(searchParams.get('year') || new Date().getFullYear())
-    let employeeId = searchParams.get('employeeId') || authResult.user.profileId
+    const employeeId = searchParams.get('employeeId') || authResult.user.profileId
 
     if (
       employeeId !== authResult.user.profileId &&

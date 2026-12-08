@@ -47,7 +47,7 @@ All of them are safe to run again.
 | `npm run build` | Production build (fails on type errors) |
 | `cd electron && npm run dist` | Windows desktop installer in `electron/dist/` |
 
-CI (`.github/workflows/ci.yml`) runs tests, build and typecheck on every push.
+CI (`.github/workflows/ci.yml`) runs lint, tests, build and typecheck on every push.
 
 ## Deploying
 

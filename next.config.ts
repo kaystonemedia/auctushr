@@ -30,13 +30,13 @@ const nextConfig: NextConfig = {
   // Use 'out' directory for electron builds
   distDir: process.env.BUILD_TARGET === 'electron' ? 'out' : '.next',
 
-  // Type errors fail the build (the codebase typechecks cleanly). ESLint still has
-  // many old errors, so it does not block builds yet.
+  // Type errors and lint errors fail the build (both are clean; lint style rules
+  // only warn, see eslint.config.mjs)
   typescript: {
     ignoreBuildErrors: false,
   },
   eslint: {
-    ignoreDuringBuilds: true,
+    ignoreDuringBuilds: false,
   },
 
   // Optimize images
