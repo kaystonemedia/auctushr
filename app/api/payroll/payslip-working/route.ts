@@ -370,13 +370,18 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const { data: existing } = await supabaseAdmin
+    // Latest entry for the period. Without limit(1), maybeSingle() errored once two
+    // rows existed, the error was ignored and yet another row was inserted.
+    const { data: existing, error: existingError } = await supabaseAdmin
       .from('payroll_entries')
       .select('id')
       .eq('employee_id', employee.id)
       .eq('period_start_date', startDateStr)
       .eq('period_end_date', endDateStr)
+      .order('updated_at', { ascending: false })
+      .limit(1)
       .maybeSingle()
+    if (existingError) throw existingError
 
     const { data: saved, error } = existing
       ? await supabaseAdmin.from('payroll_entries').update(payload).eq('id', existing.id).select('*').single()

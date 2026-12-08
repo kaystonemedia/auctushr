@@ -33,11 +33,13 @@ export async function GET(request: NextRequest) {
     }
 
     const balanceId = `${employeeId}_${year}`
-    const { data: row } = await supabaseAdmin
+    const { data: row, error: rowError } = await supabaseAdmin
       .from('leave_balances')
       .select('*')
       .eq('id', balanceId)
       .maybeSingle()
+    // Do not show default balances when the real ones could not be read
+    if (rowError) throw rowError
 
     if (row) {
       return NextResponse.json({ balance: mapBalanceRow(row) })

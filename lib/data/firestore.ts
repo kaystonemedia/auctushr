@@ -1062,7 +1062,19 @@ async function resolveArrayUnionPayload(docRef: DocRef, data: Record<string, any
   for (const key of keys) {
     const current = Array.isArray(existingData[key]) ? existingData[key] : []
     const incoming = Array.isArray(next[key].items) ? next[key].items : []
-    next[key] = [...current, ...incoming]
+    // Like Firestore, only add items that are not already in the array (deep equality),
+    // so a retried write does not duplicate them. This is still read-then-write, so two
+    // writers at the same moment can lose one of the additions.
+    const seen = new Set(current.map((item: unknown) => JSON.stringify(item)))
+    const added: unknown[] = []
+    for (const item of incoming) {
+      const fingerprint = JSON.stringify(item)
+      if (!seen.has(fingerprint)) {
+        seen.add(fingerprint)
+        added.push(item)
+      }
+    }
+    next[key] = [...current, ...added]
   }
   return next
 }
@@ -1122,6 +1134,8 @@ export async function deleteDoc(docRef: DocRef) {
   }
 }
 
+// Not atomic: the writes run one after another, so a failure part way leaves the
+// earlier writes in place. The error says how many were applied.
 export function writeBatch(_db: unknown) {
   const operations: Array<() => Promise<void>> = []
   return {
@@ -1141,8 +1155,13 @@ export function writeBatch(_db: unknown) {
       })
     },
     async commit() {
-      for (const operation of operations) {
-        await operation()
+      for (let index = 0; index < operations.length; index++) {
+        try {
+          await operations[index]()
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error)
+          throw new Error(`Batch write ${index + 1} of ${operations.length} failed (${index} already applied): ${reason}`)
+        }
       }
     },
   }

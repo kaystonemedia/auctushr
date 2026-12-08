@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authenticateRequest } from '@/lib/api-auth'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { mapAttendanceRowToClient, todayDateString, type AttendanceRow } from '@/lib/attendance-mappers'
+import { insertAuditLog } from '@/lib/audit-insert'
 
 async function resolveTargetProfileId(
   acting: { profileId: string; uid: string; role: string },
@@ -114,12 +115,13 @@ export async function POST(request: NextRequest) {
     const profileId = authResult.user.profileId
     const date = todayDateString()
 
-    const { data: existing } = await supabaseAdmin
+    const { data: existing, error: existingError } = await supabaseAdmin
       .from('attendance_records')
       .select('id, check_out_time')
       .eq('employee_id', profileId)
       .eq('date', date)
       .maybeSingle()
+    if (existingError) throw existingError
 
     if (existing) {
       return NextResponse.json(
@@ -160,7 +162,7 @@ export async function POST(request: NextRequest) {
 
     if (insertError) throw insertError
 
-    await supabaseAdmin.from('audit_logs').insert({
+    await insertAuditLog({
       actor_id: profileId,
       action: 'attendance.check_in',
       entity_type: 'attendance',

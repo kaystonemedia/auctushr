@@ -6,6 +6,7 @@ import {
   toRecordDate,
   type ProductivityRecordRow,
 } from '@/lib/productivity-records-helpers'
+import { insertAuditLog } from '@/lib/audit-insert'
 
 function getStartDateForPeriod(period: string): string {
   return toRecordDate(getPeriodStartDate(period))
@@ -143,7 +144,7 @@ export async function POST(request: NextRequest) {
       severity: 'info',
     })
 
-    await supabaseAdmin.from('audit_logs').insert({
+    await insertAuditLog({
       actor_id: authResult.user.profileId,
       action: 'badge.awarded',
       entity_type: 'profile',

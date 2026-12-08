@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin'
 import { mapLeaveRow } from '@/lib/leave-mappers'
 import { notifyUser } from '@/lib/notify-user'
 import { format } from 'date-fns'
+import { insertAuditLog } from '@/lib/audit-insert'
 
 type RouteContext = { params: Promise<{ id: string }> }
 
@@ -96,7 +97,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       )
     }
 
-    await supabaseAdmin.from('audit_logs').insert({
+    await insertAuditLog({
       actor_id: authResult.user.profileId,
       action: `leave.${status}`,
       entity_type: 'leave_request',

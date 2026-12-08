@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { authenticateRequest } from '@/lib/api-auth'
 import { supabaseAdmin } from '@/lib/supabase/admin'
+import { insertAuditLog } from '@/lib/audit-insert'
 
 export async function POST(request: Request) {
   try {
@@ -37,7 +38,7 @@ export async function POST(request: Request) {
       throw error
     }
 
-    await supabaseAdmin.from('audit_logs').insert({
+    await insertAuditLog({
       actor_id: authResult.user.profileId,
       action: 'notifications.productivity',
       entity_type: 'notification',

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authenticateRequest } from '@/lib/api-auth'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { getBiweeklyPeriodForDate, periodStartDateString, periodEndDateString } from '@/lib/pay-periods'
+import { insertAuditLog } from '@/lib/audit-insert'
 
 type EntryProfile = {
   first_name?: string
@@ -233,7 +234,7 @@ export async function POST(request: NextRequest) {
 
     if (error) throw error
 
-    await supabaseAdmin.from('audit_logs').insert({
+    await insertAuditLog({
       actor_id: authResult.user.profileId,
       action: 'payroll.process',
       entity_type: 'payroll_entry',

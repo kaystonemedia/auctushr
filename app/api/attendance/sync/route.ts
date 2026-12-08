@@ -3,6 +3,7 @@ import { authenticateRequest } from '@/lib/api-auth'
 import { rateLimit } from '@/lib/rate-limit'
 import { SettingsService } from '@/lib/settings'
 import { supabaseAdmin } from '@/lib/supabase/admin'
+import { insertAuditLog } from '@/lib/audit-insert'
 
 interface ActivityEntry {
   type?: string
@@ -23,7 +24,7 @@ interface AttendanceSyncSession {
 
 async function writeAuditLog(action: string, payload: Record<string, unknown>) {
   try {
-    await supabaseAdmin.from('audit_logs').insert({
+    await insertAuditLog({
       action,
       entity_type: 'attendance',
       details: payload

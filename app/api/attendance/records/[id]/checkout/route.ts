@@ -3,6 +3,7 @@ import { authenticateRequest } from '@/lib/api-auth'
 import { SettingsService } from '@/lib/settings'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { mapAttendanceRowToClient, type AttendanceRow } from '@/lib/attendance-mappers'
+import { insertAuditLog } from '@/lib/audit-insert'
 
 export async function POST(
   request: NextRequest,
@@ -88,7 +89,7 @@ export async function POST(
 
     if (updateError) throw updateError
 
-    await supabaseAdmin.from('audit_logs').insert({
+    await insertAuditLog({
       actor_id: authResult.user.profileId,
       action: 'attendance.check_out',
       entity_type: 'attendance',

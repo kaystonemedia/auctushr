@@ -159,7 +159,7 @@ export async function POST(request: NextRequest) {
     }
 
     const periodMonth = normalizePeriod(month, year)
-    const { data: existingPayslip } = await supabaseAdmin
+    const { data: existingPayslip, error: existingPayslipError } = await supabaseAdmin
       .from('payroll_entries')
       .select('*')
       .eq('employee_id', employee.id)
@@ -167,6 +167,8 @@ export async function POST(request: NextRequest) {
       .order('updated_at', { ascending: false })
       .limit(1)
       .maybeSingle()
+    // A failed lookup must not be treated as "no payslip yet" (that creates a duplicate)
+    if (existingPayslipError) throw existingPayslipError
 
     const baseSalary = Number((customData?.baseSalary ?? employee.salary) || 0)
     const bonus = Number(customData?.totalBonus || customData?.bonus || 0)
