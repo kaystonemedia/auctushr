@@ -45,8 +45,6 @@ async function sendActivity(type, data = {}) {
       data: {
         type,
         timestamp: new Date().toISOString(),
-        url: window.location.href,
-        title: document.title,
         ...data
       }
     });
@@ -67,8 +65,7 @@ document.addEventListener('click', debounce((event) => {
     target: {
       tagName: target.tagName,
       id: target.id,
-      className: target.className,
-      text: target.textContent?.slice(0, 100)
+      className: target.className
     }
   });
 }, 250));
@@ -168,8 +165,4 @@ document.addEventListener('keydown', () => {
 initialize();
 
 // Send initial page load activity
-sendActivity('page_load', {
-  url: window.location.href,
-  title: document.title,
-  referrer: document.referrer
-}); 
+sendActivity('page_load'); 

@@ -514,13 +514,31 @@ function calculateActiveTime() {
   return totalTime - state.currentSession.idleTime;
 }
 
+// Only time and state are kept for activity events: no web addresses, page titles,
+// clicked text or element details. Check-in and check-out keep their location and
+// device, which attendance needs. (Before, every site's address, title and clicked
+// text was recorded and sent to the server.)
+const ACTIVITY_FIELDS_KEPT = ['startTime', 'endTime', 'duration'];
+const ATTENDANCE_EVENT_FIELDS = ['location', 'deviceInfo'];
+
+function minimalActivityData(type, data) {
+  const kept = {};
+  const allowed = ['check_in', 'check_out'].includes(type)
+    ? [...ACTIVITY_FIELDS_KEPT, ...ATTENDANCE_EVENT_FIELDS]
+    : ACTIVITY_FIELDS_KEPT;
+  for (const key of allowed) {
+    if (data && data[key] !== undefined) kept[key] = data[key];
+  }
+  return kept;
+}
+
 async function logActivity(type, data) {
   // Continue logging if we have an active session (even if idle)
   if (!state.currentSession.startTime) return;
 
   const activity = {
     type,
-    ...data,
+    ...minimalActivityData(type, data),
     timestamp: new Date().toISOString()
   };
 
