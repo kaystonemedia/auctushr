@@ -7,6 +7,7 @@ import {
   getDocs,
   orderBy,
   onSnapshot,
+  limit,
   Timestamp,
   doc,
   updateDoc,
@@ -95,7 +96,9 @@ export function subscribeToNotifications(
   const q = query(
     notificationsRef,
     where('employeeId', '==', userId),
-    orderBy('createdAt', 'desc')
+    orderBy('createdAt', 'desc'),
+    // The live feed polls every 10 seconds per tab; only the newest ones matter
+    limit(50)
   )
 
   return onSnapshot(q, (snapshot) => {

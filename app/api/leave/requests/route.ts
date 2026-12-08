@@ -4,10 +4,20 @@ import { supabaseAdmin } from '@/lib/supabase/admin'
 import { mapLeaveRow } from '@/lib/leave-mappers'
 import { notifyUser } from '@/lib/notify-user'
 import { format } from 'date-fns'
+import { z } from 'zod'
 
 // Must match LeaveType in types/leave.ts and the leave_balances columns. The type is
 // also shown in notifications, so anything else is rejected.
-const LEAVE_TYPES = ['annual', 'sick', 'personal', 'maternity', 'paternity', 'bereavement', 'unpaid']
+const LEAVE_TYPES = ['annual', 'sick', 'personal', 'maternity', 'paternity', 'bereavement', 'unpaid'] as const
+
+// Unreadable dates used to pass the date checks (an Invalid Date compares false)
+const leaveRequestSchema = z.object({
+  type: z.enum(LEAVE_TYPES, { message: 'Unknown leave type' }),
+  startDate: z.coerce.date({ message: 'Start date is not a valid date' }),
+  endDate: z.coerce.date({ message: 'End date is not a valid date' }),
+  reason: z.string().max(2000).optional(),
+  attachments: z.array(z.string().max(2048)).max(20).optional(),
+})
 
 function datesOverlap(aStart: Date, aEnd: Date, bStart: Date, bEnd: Date) {
   return aStart <= bEnd && bStart <= aEnd
@@ -79,25 +89,15 @@ export async function POST(request: NextRequest) {
       return authResult.error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const body = await request.json()
-    const { type, startDate, endDate, reason, attachments } = body as {
-      type: string
-      startDate: string
-      endDate: string
-      reason?: string
-      attachments?: string[]
+    const parsed = leaveRequestSchema.safeParse(await request.json().catch(() => null))
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || 'Invalid leave request', issues: parsed.error.issues },
+        { status: 400 }
+      )
     }
+    const { type, startDate: start, endDate: end, reason, attachments } = parsed.data
 
-    if (!type || !startDate || !endDate) {
-      return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
-    }
-
-    if (!LEAVE_TYPES.includes(type)) {
-      return NextResponse.json({ error: 'Unknown leave type' }, { status: 400 })
-    }
-
-    const start = new Date(startDate)
-    const end = new Date(endDate)
     if (end < start) {
       return NextResponse.json({ error: 'End date cannot be before start date' }, { status: 400 })
     }
@@ -115,11 +115,13 @@ export async function POST(request: NextRequest) {
       .eq('id', profileId)
       .maybeSingle()
 
-    const { data: existing } = await supabaseAdmin
+    // A failed read must not skip the overlap check
+    const { data: existing, error: existingError } = await supabaseAdmin
       .from('leave_requests')
       .select('start_date, end_date, status')
       .eq('employee_id', profileId)
       .in('status', ['pending', 'approved'])
+    if (existingError) throw existingError
 
     for (const row of existing || []) {
       if (
@@ -139,11 +141,12 @@ export async function POST(request: NextRequest) {
 
     const year = new Date().getFullYear()
     const balanceId = `${profileId}_${year}`
-    const { data: balanceRow } = await supabaseAdmin
+    const { data: balanceRow, error: balanceError } = await supabaseAdmin
       .from('leave_balances')
       .select('*')
       .eq('id', balanceId)
       .maybeSingle()
+    if (balanceError) throw balanceError
 
     const daysRequested =
       Math.floor((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1
@@ -214,13 +217,14 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    await supabaseAdmin.from('audit_logs').insert({
+    const { error: auditError } = await supabaseAdmin.from('audit_logs').insert({
       actor_id: profileId,
       action: 'leave.request',
       entity_type: 'leave_request',
       entity_id: created.id,
-      details: { type, startDate, endDate },
+      details: { type, startDate: start.toISOString().slice(0, 10), endDate: end.toISOString().slice(0, 10) },
     })
+    if (auditError) console.error('Audit log not written for leave request:', created.id, auditError.message)
 
     return NextResponse.json({ request: mapLeaveRow(created) })
   } catch (error) {

@@ -58,12 +58,19 @@ export async function POST(request: NextRequest) {
 
       // Never pay the same person twice for one pay period. 'processed' alone is
       // not enough to block: payslip generation also saves entries as processed.
-      const { data: periodRows } = await supabaseAdmin
+      const { data: periodRows, error: periodError } = await supabaseAdmin
         .from('payroll_entries')
         .select('status, payment')
         .eq('employee_id', profileId)
         .eq('period_start_date', periodStart)
         .eq('period_end_date', periodEnd)
+      // If this check cannot run, do not pay: an empty result would allow paying twice
+      if (periodError) {
+        return NextResponse.json(
+          { error: `Could not check earlier payments for ${employeeName || profileId}; nothing was paid. Try again.` },
+          { status: 503 }
+        )
+      }
       const alreadyPaid = (periodRows || []).some((row) => {
         const paymentStatus = (row.payment as { status?: string; simulated?: boolean } | null)?.status
         return row.status === 'paid' || paymentStatus === 'success' || paymentStatus === 'pending'
