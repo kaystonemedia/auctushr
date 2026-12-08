@@ -35,7 +35,7 @@ export function NotificationsDropdown() {
       try {
         setLoading(true)
         // Use Firestore ID if available, fallback to Firebase Auth UID
-        const userIdForNotifications = user.firestoreId || user.id
+        const userIdForNotifications = user.id
         const unreadNotifications = await getUnreadNotifications(userIdForNotifications)
         
         // Convert AttendanceNotification to Notification format
@@ -77,14 +77,14 @@ export function NotificationsDropdown() {
     }
 
     loadNotifications()
-  }, [user?.id, user?.firestoreId])
+  }, [user?.id])
 
   // Set up real-time subscription
   useEffect(() => {
     if (!user?.id) return
 
     // Use Firestore ID if available, fallback to Firebase Auth UID
-    const userIdForNotifications = user.firestoreId || user.id
+    const userIdForNotifications = user.id
     const unsubscribe = subscribeToNotifications(userIdForNotifications, (newNotification: AttendanceNotification) => {
       // Convert and add new notification
       const convertedNotification: Notification = {
@@ -150,7 +150,7 @@ export function NotificationsDropdown() {
     })
 
     return () => unsubscribe()
-  }, [user?.id, user?.firestoreId])
+  }, [user?.id])
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {

@@ -44,7 +44,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
     const assignees = await resolveTaskAssignees(taskId)
     const canAccess = authResult.user.role === 'admin' ||
       taskRow.assigner_id === authResult.user.profileId ||
-      assignees.some((a) => a.id === authResult.user.profileId)
+      assignees.some((a) => a.id === authResult.user!.profileId)
     if (!canAccess) {
       return NextResponse.json({ error: 'Not authorized to view this task' }, { status: 403 })
     }
@@ -123,7 +123,7 @@ export async function PUT(request: NextRequest, context: RouteContext) {
     const assignees = await resolveTaskAssignees(taskId)
 
     const isAssigner = taskRow.assigner_id === authResult.user.profileId
-    const isAssignee = assignees.some((a) => a.id === authResult.user.profileId)
+    const isAssignee = assignees.some((a) => a.id === authResult.user!.profileId)
     if (!isAssigner && !isAssignee) {
       return NextResponse.json({ error: 'Not authorized to update this task' }, { status: 403 })
     }
@@ -197,7 +197,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
 
     const assignees = await resolveTaskAssignees(taskId)
     const canComment = authResult.user.role === 'admin' ||
-      assignees.some((a) => a.id === authResult.user.profileId)
+      assignees.some((a) => a.id === authResult.user!.profileId)
     if (!canComment) {
       return NextResponse.json({ error: 'Not authorized to comment on this task' }, { status: 403 })
     }

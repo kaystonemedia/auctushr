@@ -92,7 +92,7 @@ export async function requireRole(
   const authResult = await authenticateRequest(request)
 
   if (authResult.error || !authResult.user) {
-    return authResult
+    return { user: null, error: authResult.error || NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
   }
 
   if (!allowedRoles.includes(authResult.user.role)) {

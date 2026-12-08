@@ -32,6 +32,5 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
-      - name: Typecheck (reported, not blocking until the remaining errors are fixed)
+      - name: Typecheck
         run: npm run typecheck
-        continue-on-error: true

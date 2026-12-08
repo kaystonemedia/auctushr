@@ -1,5 +1,6 @@
 export type TaskPriority = 'low' | 'medium' | 'high' | 'urgent'
-export type TaskStatus = 'backlog' | 'accepted' | 'in_progress' | 'in_review' | 'completed' | 'blocked' | 'cancelled'
+// 'pending' is what the database stores for new tasks (see app/api/tools/summary)
+export type TaskStatus = 'pending' | 'backlog' | 'accepted' | 'in_progress' | 'in_review' | 'completed' | 'blocked' | 'cancelled'
 export type TaskCategory = 'general' | 'development' | 'design' | 'marketing' | 'support' | 'other'
 export type TaskAssignmentType = 'user' | 'department' | 'team'
 
@@ -8,6 +9,7 @@ export interface TaskAssignee {
   name: string
   type: TaskAssignmentType
   department?: string
+  avatar?: string
 }
 
 export interface Task {

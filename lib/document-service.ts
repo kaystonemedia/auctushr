@@ -228,8 +228,8 @@ export class DocumentService {
     filters: DocumentSearchFilters, 
     userId: string,
     pageSize: number = 20,
-    lastDoc?: QueryDocumentSnapshot<DocumentData>
-  ): Promise<{ documents: Document[], hasMore: boolean, lastDoc?: QueryDocumentSnapshot<DocumentData> }> {
+    lastDoc?: QueryDocumentSnapshot
+  ): Promise<{ documents: Document[], hasMore: boolean, lastDoc?: QueryDocumentSnapshot }> {
     try {
       let q = query(collection(db, 'documents'))
 

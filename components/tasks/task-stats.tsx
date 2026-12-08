@@ -1,5 +1,7 @@
 'use client'
 
+import type { TaskStatus } from '@/types/task'
+
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { CheckCircle, Clock, AlertCircle, Users } from 'lucide-react'
@@ -7,7 +9,7 @@ import { CheckCircle, Clock, AlertCircle, Users } from 'lucide-react'
 interface TaskStatsProps {
   tasks?: Array<{
     id: string
-    status: 'pending' | 'accepted' | 'in_progress' | 'completed' | 'cancelled'
+    status: TaskStatus
     dueDate: Date
   }>
   stats?: {

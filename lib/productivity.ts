@@ -517,34 +517,6 @@ export class ProductivityService {
     }
   }
 
-  async getUserSettings(userId: string): Promise<ProductivitySettings> {
-    try {
-      const settingsRef = doc(db, 'users', userId, 'settings', 'productivity')
-      const settingsDoc = await getDoc(settingsRef)
-
-      if (settingsDoc.exists()) {
-        return settingsDoc.data() as ProductivitySettings
-      }
-
-      // If settings don't exist, create with defaults
-      await this.updateUserSettings(userId, this.defaultSettings)
-      return this.defaultSettings
-    } catch (error) {
-      console.error('Error fetching user settings:', error)
-      throw error
-    }
-  }
-
-  async updateUserSettings(userId: string, settings: ProductivitySettings): Promise<void> {
-    try {
-      const settingsRef = doc(db, 'users', userId, 'settings', 'productivity')
-      await setDoc(settingsRef, settings, { merge: true })
-    } catch (error) {
-      console.error('Error updating user settings:', error)
-      throw error
-    }
-  }
-
   async calculateProductivityScore(userId: string, date: Date): Promise<number> {
     // TODO: Implement productivity score calculation based on:
     // - Focus session completion rate

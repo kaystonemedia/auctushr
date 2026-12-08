@@ -98,10 +98,11 @@ class CollectionRef extends QueryBuilder {
   }
 
   async add(payload: Record<string, unknown>) {
-    const { error } = await supabaseAdmin.from(mapTable(this.name)).insert(payload)
+    const { data, error } = await supabaseAdmin.from(mapTable(this.name)).insert(payload).select('id').single()
     if (error) {
       throw new Error(error.message)
     }
+    return { id: String(data.id) }
   }
 }
 

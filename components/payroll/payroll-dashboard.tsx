@@ -145,6 +145,7 @@ const defaultReport = {
       count: number;
       grossSalary: number;
       netSalary: number;
+      status?: { pending: number; processed: number; total: number };
     }[],
     byStatus: [] as { status: string; count: number }[],
   },
@@ -376,8 +377,7 @@ export function PayrollDashboard() {
       uid: authUser.uid || authUser.id,
       role: authUser.role,
       name:
-        authUser.name ||
-        `${authUser.firstName || ""} ${authUser.lastName || ""}`.trim(),
+        authUser.name || "",
       email: authUser.email || "",
     };
     setUser(sessionUser);
@@ -701,12 +701,12 @@ export function PayrollDashboard() {
                         <div className="flex gap-2">
                           <span
                             className={`px-2 py-1 rounded-full text-xs ${
-                              dept.status?.pending > 0
+                              (dept.status?.pending ?? 0) > 0
                                 ? "bg-yellow-100 text-yellow-800"
                                 : "bg-green-100 text-green-800"
                             }`}
                           >
-                            {dept.status?.pending > 0 ? "Pending" : "Processed"}
+                            {(dept.status?.pending ?? 0) > 0 ? "Pending" : "Processed"}
                           </span>
                         </div>
                       </div>

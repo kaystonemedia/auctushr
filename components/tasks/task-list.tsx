@@ -33,7 +33,7 @@ const PRIORITY_COLORS = {
   urgent: 'bg-red-100 text-red-800'
 }
 
-const STATUS_COLORS = {
+const STATUS_COLORS: Record<string, string> = {
   pending: 'bg-gray-100 text-gray-800',
   accepted: 'bg-purple-100 text-purple-800',
   in_progress: 'bg-blue-100 text-blue-800',
@@ -54,10 +54,6 @@ export function TaskList({ tasks, loading, onTaskUpdate, onTaskDelete }: TaskLis
       return true
     }
     
-    // Smart matching: Check if assignedTo matches user's Firestore document ID
-    if (user.firestoreId && (task as any).assignedTo === user.firestoreId) {
-      return true
-    }
     
     return false
   }
@@ -81,7 +77,7 @@ export function TaskList({ tasks, loading, onTaskUpdate, onTaskDelete }: TaskLis
       })
       
       // Send appropriate notifications
-      const statusMessages = {
+      const statusMessages: Record<string, string> = {
         accepted: 'Task accepted successfully',
         in_progress: 'Task started successfully', 
         completed: 'Task completed successfully',

@@ -213,7 +213,7 @@ export function AttendanceReport({ records, stats, onApprove, onReject }: Attend
                       <div className="flex items-center">
                         <span>{formatMinutesToHours(record.idleTimeTotal)}</span>
                         {record.idleTimeSLAStatus === 'exceeded' && (
-                          <AlertCircle className="h-4 w-4 ml-1 text-red-500" title="SLA Threshold Exceeded" />
+                          <span title="SLA Threshold Exceeded"><AlertCircle className="h-4 w-4 ml-1 text-red-500" aria-label="SLA Threshold Exceeded" /></span>
                         )}
                       </div>
                     ) : (

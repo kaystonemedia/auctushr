@@ -216,9 +216,6 @@ export function ProductivityDashboard() {
 
   const getAssigneeIds = () => {
     const ids = new Set<string>()
-    if (user?.firestoreId) {
-      ids.add(user.firestoreId)
-    }
     if (user?.id) {
       ids.add(user.id)
     }

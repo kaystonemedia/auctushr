@@ -11,7 +11,6 @@ import {
   Timestamp,
   doc,
   updateDoc,
-  or,
   and,
   deleteDoc
 } from '@/lib/data/firestore'

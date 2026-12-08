@@ -209,6 +209,8 @@ export interface Settings {
       }
     }
     defaultSettings: {
+      // Payroll test mode switch (payouts are simulated)
+      testMode?: boolean
       currency: string
       retryAttempts: number
       timeoutSeconds: number

@@ -50,4 +50,8 @@ export interface Employee {
   updatedAt: Date;
 }
 
-export type EmployeeFormData = Omit<Employee, 'id' | 'createdAt' | 'updatedAt'>; 
+// A field sent as null is cleared by the employee update API; a missing field is left unchanged
+type ClearableEmployeeField = 'mobileNumber' | 'ssnitNumber' | 'bankAccount' | 'address' | 'emergencyContact'
+export type EmployeeFormData = Omit<Employee, 'id' | 'createdAt' | 'updatedAt' | ClearableEmployeeField> & {
+  [K in ClearableEmployeeField]?: Employee[K] | null
+}; 

@@ -145,11 +145,11 @@ export function EnhancedPayrollForm({ employee, onSuccess, onCancel }: EnhancedP
       }))
       
       const totalDays = attendanceRecords.length
-      const presentDays = attendanceRecords.filter(record => record.status === 'present').length
+      const presentDays = attendanceRecords.filter((record: any) => record.status === 'present').length
       const attendanceRate = totalDays > 0 ? (presentDays / totalDays) * 100 : 0
 
       // Calculate overtime hours
-      const overtimeHours = attendanceRecords.reduce((total, record) => {
+      const overtimeHours = attendanceRecords.reduce((total: number, record: any) => {
         if (record.checkIn && record.checkOut) {
           const workDuration = new Date(record.checkOut.time).getTime() - new Date(record.checkIn.time).getTime()
           const workHours = workDuration / (1000 * 60 * 60)

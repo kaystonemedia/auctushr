@@ -114,7 +114,7 @@ export interface AttendanceSettings {
     end: string;
   };
   idleThreshold: number; // minutes
-  idleTimeSLAThreshold: number; // minutes - threshold for SLA (default 2-3 minutes)
+  idleTimeSLAThreshold?: number; // readers default to 3 // minutes - threshold for SLA (default 2-3 minutes)
   maxIdlePeriods: number;
   allowedLateMinutes: number;
   locationRadius: number; // meters

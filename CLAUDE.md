@@ -20,12 +20,12 @@ npm run electron:dist        # Same as above but --publish=never (local package 
 npm run setup:supabase       # node setup-supabase.js — provisions Supabase schema/storage
 
 npm test                     # Node's built-in test runner over tests/**/*.test.mts (Node 24 runs TypeScript directly)
-npm run typecheck            # tsc --noEmit (about 70 errors remain; CI reports them without failing)
+npm run typecheck            # tsc --noEmit (clean; type errors also fail npm run build and CI)
 ```
 
 Tests import modules by relative path with the `.ts` extension, so only modules without `@/` imports can be tested directly for now. CI (`.github/workflows/ci.yml`) runs tests, build and typecheck on every push.
 
-`next.config.ts` sets `typescript.ignoreBuildErrors: true` and `eslint.ignoreDuringBuilds: true` — **`npm run build` succeeding does not mean the code typechecks**, run `tsc --noEmit` or read errors from your editor if you need real type safety. ESLint rules for unused vars, `no-explicit-any`, and exhaustive-deps are also turned off project-wide (`.eslintrc.json`).
+`next.config.ts` type-checks during `npm run build` (type errors fail the build) but sets `eslint.ignoreDuringBuilds: true`, because lint still has many old errors. ESLint rules for unused vars, `no-explicit-any`, and exhaustive-deps are also turned off project-wide (`.eslintrc.json`).
 
 ## Architecture
 

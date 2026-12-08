@@ -89,6 +89,7 @@ export function CreateTaskModal({ isOpen, onClose, onSuccess }: CreateTaskModalP
           },
         ],
         assignerId: user.id,
+        assignerName: user.name || '',
         department: user.department,
         priority: created.priority || formData.priority,
         status: (created.status || formData.status) as TaskStatus,

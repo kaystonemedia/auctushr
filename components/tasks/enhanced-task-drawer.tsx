@@ -300,14 +300,14 @@ export function EnhancedTaskDrawer({ task, open, onClose, onTaskUpdate }: Enhanc
             </h4>
 
             <div className="space-y-4">
-              {mockComments.map((comment) => (
+              {mockComments.map((comment: any) => (
                 <div key={comment.id} className="flex gap-3">
                   <Avatar className="w-8 h-8">
                     <AvatarImage src={comment.avatar || "/placeholder.svg"} />
                     <AvatarFallback className="text-xs">
                       {comment.author
                         .split(" ")
-                        .map((n) => n[0])
+                        .map((n: string) => n[0])
                         .join("")}
                     </AvatarFallback>
                   </Avatar>

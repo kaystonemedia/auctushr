@@ -41,6 +41,15 @@ interface ProcessingResult {
   reference?: string
 }
 
+// The employee list may carry pay details under older field names too
+function paymentContact(employee: Employee) {
+  const e = employee as Employee & Record<string, any>
+  return {
+    mobileNumber: (e.mobileNumber || e.mobile_number || e.phoneNumber || e.phone_number) as string | undefined,
+    bankAccount: (e.bankAccount || e.bank_account) as { accountNumber?: string; bankCode?: string; accountName?: string } | undefined,
+  }
+}
+
 export function BulkPayrollProcessor({ onSuccess, onCancel }: BulkPayrollProcessorProps) {
   const [employees, setEmployees] = useState<Employee[]>([])
   const [selectedEmployees, setSelectedEmployees] = useState<Set<string>>(new Set())
@@ -143,8 +152,8 @@ export function BulkPayrollProcessor({ onSuccess, onCancel }: BulkPayrollProcess
       
       // Validate selected employees - check for various field names and salary
       const invalidEmployees = selectedEmployeeData.filter(emp => {
-        const hasMobileNumber = emp.mobileNumber || emp.mobile_number || emp.phoneNumber || emp.phone_number
-        const hasBankAccount = emp.bankAccount || emp.bank_account
+        const hasMobileNumber = paymentContact(emp).mobileNumber
+        const hasBankAccount = paymentContact(emp).bankAccount
         const hasValidSalary = (employeeSalaries[emp.id] && employeeSalaries[emp.id] > 0) || (emp.salary && emp.salary > 0)
         
         return (!hasMobileNumber && !hasBankAccount) || !hasValidSalary
@@ -161,8 +170,8 @@ export function BulkPayrollProcessor({ onSuccess, onCancel }: BulkPayrollProcess
       // Build payroll items
       const payrollItems: GenericPayrollItem[] = selectedEmployeeData.map(employee => {
         // Get mobile number from various possible field names
-        const mobileNumber = employee.mobileNumber || employee.mobile_number || employee.phoneNumber || employee.phone_number
-        const bankAccount = employee.bankAccount || employee.bank_account
+        const mobileNumber = paymentContact(employee).mobileNumber
+        const bankAccount = paymentContact(employee).bankAccount
         
         return {
           employeeId: employee.id,
@@ -345,8 +354,8 @@ export function BulkPayrollProcessor({ onSuccess, onCancel }: BulkPayrollProcess
                     </div>
                     <div className="text-xs text-gray-500">
                       {(() => {
-                        const mobileNumber = employee.mobileNumber || employee.mobile_number || employee.phoneNumber || employee.phone_number
-                        const bankAccount = employee.bankAccount || employee.bank_account
+                        const mobileNumber = paymentContact(employee).mobileNumber
+                        const bankAccount = paymentContact(employee).bankAccount
                         
                         if (mobileNumber) return `Mobile: ${mobileNumber}`
                         if (bankAccount?.accountNumber) return `Bank: ${bankAccount.accountNumber}`
