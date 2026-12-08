@@ -5,6 +5,10 @@ import { mapLeaveRow } from '@/lib/leave-mappers'
 import { notifyUser } from '@/lib/notify-user'
 import { format } from 'date-fns'
 
+// Must match LeaveType in types/leave.ts and the leave_balances columns. The type is
+// also shown in notifications, so anything else is rejected.
+const LEAVE_TYPES = ['annual', 'sick', 'personal', 'maternity', 'paternity', 'bereavement', 'unpaid']
+
 function datesOverlap(aStart: Date, aEnd: Date, bStart: Date, bEnd: Date) {
   return aStart <= bEnd && bStart <= aEnd
 }
@@ -86,6 +90,10 @@ export async function POST(request: NextRequest) {
 
     if (!type || !startDate || !endDate) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
+    }
+
+    if (!LEAVE_TYPES.includes(type)) {
+      return NextResponse.json({ error: 'Unknown leave type' }, { status: 400 })
     }
 
     const start = new Date(startDate)

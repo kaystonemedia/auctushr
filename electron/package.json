@@ -17,8 +17,8 @@
     "screenshot-desktop": "^1.15.3"
   },
   "devDependencies": {
-    "electron": "^28.0.0",
-    "electron-builder": "^24.6.4"
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
   },
   "build": {
     "appId": "com.auctushr.monitor",
@@ -33,6 +33,7 @@
       "consent-preload.js",
       "dialog-preload.js",
       "modern-ui.html",
+      "modern-ui.js",
       "package.json"
     ],
     "win": {

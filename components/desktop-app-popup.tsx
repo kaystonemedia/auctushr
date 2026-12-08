@@ -61,7 +61,9 @@ export function DesktopAppPopup({ isOpen, onClose }: DesktopAppPopupProps) {
       }
     }
 
-    const protocolUrl = `auctushr://auth/login?token=${encodeURIComponent(authToken)}&user=${encodeURIComponent(JSON.stringify(authData.user))}`
+    // The desktop app starts its own sign-in; a token in the link would be accepted
+    // from any page, so the desktop no longer trusts one
+    const protocolUrl = 'auctushr://auth/start'
 
     try {
       localStorage.setItem('desktopAuthData', JSON.stringify(authData))

@@ -5,6 +5,7 @@ const { autoUpdater } = require('electron-updater');
 const fs = require('fs');
 const os = require('os');
 const http = require('http');
+const crypto = require('crypto');
 const screenshotDesktop = require('screenshot-desktop');
 const windowStateKeeper = require('electron-window-state');
 const {
@@ -90,6 +91,10 @@ const store = new Store();
 // app shows the same numbers because it mirrors the session this app sends.
 const IDLE_THRESHOLD_MS = 60 * 1000;
 
+// How long a browser sign-in started from this app stays valid. The local callback
+// server only runs during this window.
+const OAUTH_LOGIN_TIMEOUT_MS = 10 * 60 * 1000;
+
 /** When false, closing the window hides to tray instead of quitting. */
 app.isQuiting = false;
 
@@ -152,6 +157,10 @@ class AuctusMonitor {
     this.oauthServer = null;
     this.preferredOAuthPort = 8765;
     this.oauthPort = this.preferredOAuthPort;
+    // One-time value for the sign-in this app started; callbacks without it are ignored
+    this.oauthState = null;
+    this.oauthStateExpiresAt = 0;
+    this.oauthTimeout = null;
     this.lastNotificationId = null;
     /** Local HTML dashboard (time tracking, screenshots) — not the Next.js /monitoring admin page */
     this.useStandaloneMonitoringUI = false;
@@ -196,12 +205,8 @@ class AuctusMonitor {
       this.privacySettings = { ...this.privacySettings, ...savedSettings };
     }
     
-    // Ensure OAuth callback server is running to accept web redirects
-    try {
-      await this.startOAuthServer();
-    } catch (e) {
-      console.log('OAuth server failed to start at init (non-fatal):', e?.message || e);
-    }
+    // Sign-in from an older version kept its state here; it is no longer used
+    store.delete('oauthState');
     
     // Check user consent before proceeding
     if (!this.privacySettings.userConsent) {
@@ -3555,120 +3560,83 @@ class AuctusMonitor {
     }
   }
 
-  // Handle OAuth callback from web app
+  // Handle auctushr:// links. A link can come from any web page, so it can never sign
+  // the app in by itself: only a callback carrying the state of a sign-in this app
+  // started is accepted. Tokens in the URL are never logged.
   handleOAuthCallback(url) {
     try {
-      console.log('=== ELECTRON OAUTH CALLBACK RECEIVED ===')
-      console.log('Full callback URL:', url);
-      
-      // Check if this is a test URL
-      if (url.includes('auctushr://test/')) {
+      const urlObj = new URL(url);
+      const route = `${urlObj.hostname}${urlObj.pathname}`.replace(/\/+$/, '');
+      const params = urlObj.searchParams;
+      console.log('Protocol link received:', route);
+
+      if (route === 'test') {
         console.log('✅ Protocol handler test successful!');
         return;
       }
-      
-      // Handle direct login from web app popup
-      if (url.includes('auctushr://auth/login')) {
-        console.log('Direct login from web app popup detected');
-        
-        try {
-          const urlObj = new URL(url);
-          const params = new URLSearchParams(urlObj.search);
-          const token = params.get('token');
-          const user = params.get('user');
-          
-          console.log('Extracted params:', {
-            hasToken: !!token,
-            tokenLength: token ? token.length : 0,
-            hasUser: !!user,
-            userLength: user ? user.length : 0
-          });
-          
-          if (!token) {
-            console.error('❌ No token found in URL');
-            this.showAuthError('No authentication token received');
-            return;
-          }
-          
-          if (!user) {
-            console.error('❌ No user data found in URL');
-            this.showAuthError('No user data received');
-            return;
-          }
-          
-          console.log('Parsing user data...');
-          const userData = JSON.parse(decodeURIComponent(user));
-          console.log('✅ User data parsed successfully:', userData.email);
-          
-          this.handleOAuthSuccess(token, userData);
-          return;
-          
-        } catch (parseError) {
-          console.error('❌ Failed to parse OAuth callback URL:', parseError);
-          console.error('URL that failed:', url);
-          this.showAuthError(`Failed to parse authentication data: ${parseError.message}`);
-          return;
+
+      // "Open desktop app" from the web: start a normal sign-in instead of trusting a
+      // token in the link (older web versions still send auth/login?token=...)
+      if (route === 'auth/start' || route === 'auth/login') {
+        this.focusMainWindow();
+        if (!this.authUser) {
+          this.openWebAppForAuth();
         }
+        return;
       }
-      
-      // Parse the callback URL
-      const urlObj = new URL(url);
-      const params = new URLSearchParams(urlObj.search);
-      
-      // Extract authentication data
+
+      if (route !== 'auth/callback') {
+        console.warn('Ignored unknown protocol link:', route);
+        return;
+      }
+
+      if (!this.consumeOAuthState(params.get('state'))) {
+        console.warn('Ignored sign-in callback: it does not match a sign-in started from this app');
+        return;
+      }
+
       const token = params.get('token');
       const user = params.get('user');
-      const success = params.get('success');
-      
-      console.log('Parsed callback params:', {
-        success,
-        hasToken: !!token,
-        hasUser: !!user,
-        tokenPrefix: token ? token.substring(0, 20) + '...' : 'none'
-      });
-      
-      if (success === 'true' && token && user) {
-        const userData = JSON.parse(decodeURIComponent(user));
-        applyAuthSession(this, token, userData, store);
-        console.log('OAuth authentication successful:', userData.email);
-        this.startTaskAndNotificationPolling();
-        
-        // Show success notification
-        this.safeSendToMainWindow('auth-success', {
-          message: `Welcome back, ${userData.name || userData.email}!`,
-          user: userData
-        });
-        
-        // Focus the main window
-        this.focusMainWindow();
-        
-        // Show system notification
-        this.showTrayNotification('Authentication Successful', `Logged in as ${userData.name || userData.email}`);
-        
+      if (params.get('success') === 'true' && token && user) {
+        this.handleOAuthSuccess(token, JSON.parse(user));
       } else {
-        // Handle authentication failure
-        const error = params.get('error') || 'Authentication failed';
-        console.error('OAuth authentication failed:', error);
-        
-        if (this.mainWindow) {
-          this.mainWindow.webContents.send('auth-error', {
-            message: 'Authentication failed. Please try again.',
-            error: error
-          });
-        }
-        
-        this.showTrayNotification('Authentication Failed', 'Please try logging in again');
+        this.handleOAuthError(params.get('error') || 'Authentication failed');
       }
-      
     } catch (error) {
-      console.error('Error handling OAuth callback:', error);
-      
-      if (this.mainWindow) {
-        this.mainWindow.webContents.send('auth-error', {
-          message: 'Authentication error. Please try again.',
-          error: error.message
-        });
+      console.error('Error handling protocol link:', error.message);
+      this.showAuthError('Authentication error. Please try again.');
+    }
+  }
+
+  // True only for the state of the sign-in this app started, before it expires.
+  // Each state works once.
+  consumeOAuthState(received) {
+    const expected = this.oauthState;
+    const valid =
+      typeof received === 'string' &&
+      typeof expected === 'string' &&
+      Date.now() < this.oauthStateExpiresAt &&
+      received.length === expected.length &&
+      crypto.timingSafeEqual(Buffer.from(received), Buffer.from(expected));
+    if (valid) {
+      this.oauthState = null;
+      this.oauthStateExpiresAt = 0;
+    }
+    return valid;
+  }
+
+  stopOAuthServer() {
+    if (this.oauthTimeout) {
+      clearTimeout(this.oauthTimeout);
+      this.oauthTimeout = null;
+    }
+    if (this.oauthServer) {
+      try {
+        this.oauthServer.close();
+      } catch (error) {
+        console.warn('Error closing OAuth server:', error.message);
       }
+      this.oauthServer = null;
     }
   }
 
@@ -3685,14 +3653,22 @@ class AuctusMonitor {
 
       const createServer = () => {
         return http.createServer((req, res) => {
-          console.log('OAuth callback received:', req.url);
-          console.log('OAuth callback method:', req.method);
-          console.log('OAuth callback headers:', req.headers);
-          
           const url = new URL(req.url, `http://localhost:${this.oauthPort}`);
-          console.log('OAuth callback parsed URL:', url.toString());
-          
-          if (url.pathname === '/oauth/callback') {
+          console.log('OAuth callback received:', req.method, url.pathname);
+
+          if (url.pathname === '/oauth/callback' && !this.consumeOAuthState(url.searchParams.get('state'))) {
+            console.warn('Ignored OAuth callback: it does not match a sign-in started from this app');
+            res.writeHead(403, { 'Content-Type': 'text/html' });
+            res.end(`
+              <html>
+                <head><title>Sign-in link not valid</title></head>
+                <body style="font-family: Arial; text-align: center; padding: 50px;">
+                  <h2>This sign-in link is not valid</h2>
+                  <p>Start signing in again from the AuctusHR desktop app.</p>
+                </body>
+              </html>
+            `);
+          } else if (url.pathname === '/oauth/callback') {
             // Handle the OAuth callback
             const token = url.searchParams.get('token');
             const user = url.searchParams.get('user');
@@ -3777,6 +3753,7 @@ class AuctusMonitor {
   handleOAuthSuccess(token, userData, refreshToken = null) {
     console.log('OAuth authentication successful:', userData.email);
     applyAuthSession(this, token, userData, store);
+    this.startTaskAndNotificationPolling();
     // Only logins from /api/auth/electron-callback include a refresh token
     if (refreshToken) {
       store.set('authRefreshToken', refreshToken);
@@ -3796,11 +3773,7 @@ class AuctusMonitor {
     // Show system notification
     this.showTrayNotification('Authentication Successful', `Logged in as ${userData.name || userData.email}`);
     
-    // Close OAuth server
-    if (this.oauthServer) {
-      this.oauthServer.close();
-      this.oauthServer = null;
-    }
+    this.stopOAuthServer();
   }
 
   // Handle OAuth error
@@ -3823,11 +3796,10 @@ class AuctusMonitor {
     // Log to console instead of showing blocking notification
     console.log('Auth error displayed in UI:', message);
     
-    // Close OAuth server if running
-    if (this.oauthServer) {
-      this.oauthServer.close();
-      this.oauthServer = null;
-    }
+    // A failed sign-in ends this attempt
+    this.oauthState = null;
+    this.oauthStateExpiresAt = 0;
+    this.stopOAuthServer();
   }
 
   // Open web app for authentication
@@ -3835,12 +3807,20 @@ class AuctusMonitor {
     const { shell } = require('electron');
     
     try {
-      // Start local OAuth callback server
+      // Start local OAuth callback server, only for this sign-in attempt
+      this.stopOAuthServer();
       await this.startOAuthServer();
-      
-      // Generate a unique state parameter for security
-      const state = Math.random().toString(36).substring(2, 15);
-      store.set('oauthState', state);
+
+      // One-time state: the callback must return it or it is ignored
+      const state = crypto.randomBytes(32).toString('hex');
+      this.oauthState = state;
+      this.oauthStateExpiresAt = Date.now() + OAUTH_LOGIN_TIMEOUT_MS;
+      this.oauthTimeout = setTimeout(() => {
+        console.log('Sign-in not completed in time; closing the callback server');
+        this.oauthState = null;
+        this.oauthStateExpiresAt = 0;
+        this.stopOAuthServer();
+      }, OAUTH_LOGIN_TIMEOUT_MS);
       
       // Use local HTTP callback instead of protocol
       const callbackUrl = `http://localhost:${this.oauthPort}/oauth/callback`;
