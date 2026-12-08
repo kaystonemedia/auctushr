@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import crypto from 'crypto'
 import { supabaseAdmin } from '@/lib/supabase/admin'
+import { getPaystackWebhookSecrets } from '@/lib/payroll-payout'
 
 type TransferWebhookData = {
   reference?: string
@@ -37,13 +38,13 @@ export async function POST(request: NextRequest) {
     }
 
     // Verify webhook signature
-    const secret = process.env.PAYSTACK_WEBHOOK_SECRET || process.env.PAYSTACK_SECRET_KEY
-    if (!secret) {
+    const secrets = await getPaystackWebhookSecrets()
+    if (secrets.length === 0) {
       console.error('Paystack webhook secret not configured')
       return NextResponse.json({ error: 'Webhook secret not configured' }, { status: 500 })
     }
 
-    if (!signatureMatches(body, signature, secret)) {
+    if (!secrets.some((secret) => signatureMatches(body, signature, secret))) {
       console.error('Invalid Paystack signature')
       return NextResponse.json({ error: 'Invalid signature' }, { status: 400 })
     }

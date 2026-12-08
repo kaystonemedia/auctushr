@@ -67,8 +67,7 @@ export class GenericPaymentService {
       console.log('Settings retrieved:', {
         activeProvider: settings.paymentFacilitator.activeProvider,
         paystackEnabled: settings.paymentFacilitator.providers.paystack.enabled,
-        paystackSecretExists: !!settings.paymentFacilitator.providers.paystack.credentials.secretKey,
-        paystackSecretPrefix: settings.paymentFacilitator.providers.paystack.credentials.secretKey.substring(0, 8) + '...'
+        paystackSecretExists: !!settings.paymentFacilitator.providers.paystack.credentials.secretKey
       })
       
       return this.processPayments(payrollItems, settings)

@@ -48,6 +48,26 @@ const {
 const ENV_FILES = ['.env.local', '.env.production', '.env'];
 const DEFAULT_PROD_URL = 'https://www.auctushr.com';
 
+// Pages in the app window can ask to open links. Only web links go to the browser;
+// anything else (file:, custom protocols, program launchers) is refused, because
+// Windows would open or run it.
+function openExternalSafely(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    console.warn('Refused to open an invalid link');
+    return false;
+  }
+  const isLocalDev = parsed.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(parsed.hostname) && !app.isPackaged;
+  if (parsed.protocol !== 'https:' && !isLocalDev) {
+    console.warn('Refused to open a non-web link:', parsed.protocol);
+    return false;
+  }
+  require('electron').shell.openExternal(parsed.toString());
+  return true;
+}
+
 function normalizeBaseUrl(url) {
   if (!url || typeof url !== 'string') {
     return '';
@@ -348,6 +368,8 @@ class AuctusMonitor {
         modal: true,
         resizable: false,
         webPreferences: {
+          // Developer tools only when running from source, so staff cannot alter monitoring
+          devTools: !app.isPackaged,
           nodeIntegration: false,
           contextIsolation: true,
           preload: path.join(__dirname, 'consent-preload.js')
@@ -554,6 +576,8 @@ class AuctusMonitor {
         nodeIntegration: false,
         contextIsolation: true,
         webPreferences: {
+          // Developer tools only when running from source, so staff cannot alter monitoring
+          devTools: !app.isPackaged,
           nodeIntegration: false,
           contextIsolation: true
         }
@@ -697,6 +721,8 @@ class AuctusMonitor {
       movable: true,
       resizable: true,
       webPreferences: {
+        // Developer tools only when running from source, so staff cannot alter monitoring
+        devTools: !app.isPackaged,
         nodeIntegration: false,
         contextIsolation: true,
         preload: path.join(__dirname, 'preload.js'),
@@ -922,7 +948,7 @@ class AuctusMonitor {
     const { shell } = require('electron');
     
     this.mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-      shell.openExternal(url);
+      openExternalSafely(url);
       return { action: 'deny' };
     });
 
@@ -941,7 +967,7 @@ class AuctusMonitor {
       
       if (!allowedHosts.includes(parsedUrl.hostname)) {
         event.preventDefault();
-        shell.openExternal(navigationUrl);
+        openExternalSafely(navigationUrl);
       }
     });
 
@@ -1165,7 +1191,7 @@ class AuctusMonitor {
           }
         }
       },
-      {
+      ...(app.isPackaged ? [] : [{
         label: 'Toggle Developer Tools',
         role: 'toggleDevTools',
         accelerator: 'F12',
@@ -1174,7 +1200,7 @@ class AuctusMonitor {
             this.mainWindow.webContents.toggleDevTools();
           }
         }
-      },
+      }]),
       { type: 'separator' },
       {
         label: 'Minimize to Tray',
@@ -2502,6 +2528,8 @@ class AuctusMonitor {
       modal: true,
       resizable: false,
       webPreferences: {
+        // Developer tools only when running from source, so staff cannot alter monitoring
+        devTools: !app.isPackaged,
         nodeIntegration: false,
         contextIsolation: true,
         preload: path.join(__dirname, 'dialog-preload.js')
@@ -2745,6 +2773,8 @@ class AuctusMonitor {
       modal: true,
       resizable: false,
       webPreferences: {
+        // Developer tools only when running from source, so staff cannot alter monitoring
+        devTools: !app.isPackaged,
         nodeIntegration: false,
         contextIsolation: true,
         preload: path.join(__dirname, 'preload.js')
@@ -3057,6 +3087,8 @@ class AuctusMonitor {
         minimizable: true,
         maximizable: true,
         webPreferences: {
+          // Developer tools only when running from source, so staff cannot alter monitoring
+          devTools: !app.isPackaged,
           nodeIntegration: false,
           contextIsolation: true,
           preload: path.join(__dirname, 'preload.js')
@@ -3307,6 +3339,8 @@ class AuctusMonitor {
       movable: true,
       focusable: true,
       webPreferences: {
+        // Developer tools only when running from source, so staff cannot alter monitoring
+        devTools: !app.isPackaged,
         nodeIntegration: false,
         contextIsolation: true,
         preload: path.join(__dirname, 'preload.js')

@@ -81,17 +81,13 @@ export function SignInForm() {
         return
       }
 
-      let callbackUrl = `/api/auth/electron-callback?state=${encodeURIComponent(state || '')}`
+      const callbackUrl = `/api/auth/electron-callback?state=${encodeURIComponent(state || '')}`
       try {
-        const tokenResponse = await fetch('/api/auth/token', { cache: 'no-store' })
-        if (tokenResponse.ok) {
-          const { token } = await tokenResponse.json()
-          if (token) {
-            callbackUrl += `&token=${encodeURIComponent(token)}`
-          }
-        }
+        // Renews the login cookie if needed; the callback reads the cookie, never a
+        // token in the URL
+        await fetch('/api/auth/token', { cache: 'no-store' })
       } catch (tokenError) {
-        console.warn('Could not attach Supabase token to Electron callback:', tokenError)
+        console.warn('Could not refresh the session before the Electron callback:', tokenError)
       }
       console.log('Redirecting to Electron callback')
 
@@ -138,24 +134,16 @@ export function SignInForm() {
     } catch (error) {
       const message = error instanceof Error ? error.message : ''
       if (message === 'FIRST_TIME_LOGIN' || message === 'ACCOUNT_NOT_INITIALIZED') {
-        // The account exists but has no usable password yet.
-        const preflightResponse = await fetch(
-          `/api/auth/preflight?email=${encodeURIComponent(normalizedEmail())}`,
-          { cache: 'no-store' }
-        )
-        const preflight = await preflightResponse.json().catch(() => ({}))
-        if (preflight.requiresInviteLink && !inviteToken) {
+        // The account exists but has no usable password yet. A first password can
+        // only be set from an invite link.
+        if (!inviteToken) {
           setError(INVITE_REQUIRED_MESSAGE)
           return
         }
         setMode('setup')
         setPassword('')
         setConfirmPassword('')
-        setNotice(
-          preflight.isMigrated
-            ? 'Welcome back. Please choose a new password to finish moving your account to our new system.'
-            : 'Your account needs a password. Please create one to continue.'
-        )
+        setNotice('Your account needs a password. Please create one to continue.')
         return
       }
       if (message === 'User profile not found') {

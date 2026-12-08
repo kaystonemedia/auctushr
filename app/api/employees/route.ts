@@ -217,6 +217,11 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: 'Employee id is required' }, { status: 400 })
     }
 
+    // A field that is not in the request is left unchanged (before, a missing field
+    // was cleared, e.g. a manager's edit removed the employee from their team).
+    const has = (key: string) => Object.prototype.hasOwnProperty.call(body, key)
+    const optional = (key: string) => (has(key) ? body[key] ?? null : undefined)
+
     const updatePayload: Record<string, unknown> = {
       first_name: body.firstName,
       last_name: body.lastName,
@@ -225,18 +230,26 @@ export async function PUT(request: Request) {
       department: body.department,
       position: body.position,
       role: body.role,
-      manager_id: body.managerId ?? null,
+      manager_id: optional('managerId'),
       has_password: body.hasPassword,
       hire_date: body.hireDate ? new Date(body.hireDate).toISOString() : undefined,
       salary: body.salary !== undefined ? Number(body.salary) : undefined,
       status: body.status,
-      mobile_number: body.mobileNumber ?? null,
-      ssnit_number: body.ssnitNumber ?? null,
-      bank_account: body.bankAccount ?? null,
-      address: body.address ?? null,
-      emergency_contact: body.emergencyContact ?? null,
-      documents: body.documents ?? [],
+      mobile_number: optional('mobileNumber'),
+      ssnit_number: optional('ssnitNumber'),
+      bank_account: optional('bankAccount'),
+      address: optional('address'),
+      emergency_contact: optional('emergencyContact'),
+      documents: has('documents') ? body.documents ?? [] : undefined,
       updated_at: new Date().toISOString()
+    }
+
+    // Pay details, login email and password state are admin-only: a manager changing a
+    // report's bank account or mobile number would redirect their salary
+    if (authResult.user.role === 'manager') {
+      for (const key of ['salary', 'bank_account', 'mobile_number', 'ssnit_number', 'has_password', 'email']) {
+        delete updatePayload[key]
+      }
     }
 
     Object.keys(updatePayload).forEach((key) => {

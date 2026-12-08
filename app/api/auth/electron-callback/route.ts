@@ -27,42 +27,25 @@ async function createDesktopSession(email: string) {
 
 export async function GET(request: NextRequest) {
   try {
-    console.log('Electron callback API called')
     const searchParams = request.nextUrl.searchParams
-    const token = searchParams.get('token')
     const state = searchParams.get('state')
-    
-    console.log('Callback API params:', { 
-      hasToken: !!token, 
-      state, 
-      tokenPrefix: token?.substring(0, 20) + '...' 
-    })
-    
-    if (!token) {
-      const cookieToken = request.cookies.get('sb-access-token')?.value
-      if (cookieToken) {
-        console.log('No query token provided, using session cookie token')
-        request.nextUrl.searchParams.set('token', cookieToken)
-      } else {
-        console.error('No token provided to callback API')
-        return NextResponse.redirect(
-          `auctushr://auth/callback?success=false&error=no_token`
-        )
-      }
+
+    // Only the browser's own login cookie is accepted. A token in the URL is ignored,
+    // so a leaked or stolen access token cannot be turned into a desktop login that
+    // keeps renewing itself, and tokens stay out of URLs and logs.
+    const effectiveToken = request.cookies.get('sb-access-token')?.value
+    if (!effectiveToken) {
+      return NextResponse.redirect(`auctushr://auth/callback?success=false&error=no_token`)
     }
 
-    const effectiveToken = request.nextUrl.searchParams.get('token') || token
-    console.log('Verifying Supabase token...')
-    const { data: authData, error: tokenError } = await supabaseAdmin.auth.getUser(effectiveToken!)
+    const { data: authData, error: tokenError } = await supabaseAdmin.auth.getUser(effectiveToken)
     if (tokenError || !authData.user) {
-      console.error('Token verification failed')
       return NextResponse.redirect(
         `auctushr://auth/callback?success=false&error=invalid_token`
       )
     }
 
     const authUser = authData.user
-    console.log('Token verified for user:', authUser.email)
 
     const { data: profile } = await supabaseAdmin
       .from('profiles')
@@ -81,7 +64,6 @@ export async function GET(request: NextRequest) {
       managerId: profile?.manager_id || null
     }
 
-    console.log('Prepared user data:', { email: userData.email, role: userData.role })
 
     // Encode user data for URL
     const encodedUser = encodeURIComponent(JSON.stringify(userData))
@@ -94,7 +76,6 @@ export async function GET(request: NextRequest) {
                           referer.includes('callback=http://localhost') ||
                           callbackParam.includes('localhost:8765');
     
-    console.log('Callback detection:', { referer, callbackParam, isHttpCallback });
     
     if (isHttpCallback) {
       // New HTTP callback method - redirect to localhost callback server
@@ -102,22 +83,20 @@ export async function GET(request: NextRequest) {
       if (!desktopSession) {
         console.warn('Could not create a separate desktop session; desktop login will not auto-renew')
       }
-      const desktopToken = desktopSession?.access_token || effectiveToken!
+      const desktopToken = desktopSession?.access_token || effectiveToken
       const refreshParam = desktopSession?.refresh_token
         ? `&refresh=${encodeURIComponent(desktopSession.refresh_token)}`
         : ''
-      const callbackUrl = `http://localhost:8765/oauth/callback?success=true&token=${encodeURIComponent(desktopToken)}${refreshParam}&user=${encodedUser}&state=${state || ''}`
-      console.log('Redirecting to HTTP callback server for:', authUser.email)
+      const callbackUrl = `http://localhost:8765/oauth/callback?success=true&token=${encodeURIComponent(desktopToken)}${refreshParam}&user=${encodedUser}&state=${encodeURIComponent(state || '')}`
       return NextResponse.redirect(callbackUrl)
     } else {
       // Old protocol callback method
-      const callbackUrl = `auctushr://auth/callback?success=true&token=${effectiveToken}&user=${encodedUser}&state=${state || ''}`
-      console.log('Redirecting to protocol handler:', callbackUrl)
+      const callbackUrl = `auctushr://auth/callback?success=true&token=${encodeURIComponent(effectiveToken)}&user=${encodedUser}&state=${encodeURIComponent(state || '')}`
       return NextResponse.redirect(callbackUrl)
     }
     
   } catch (error) {
-    console.error('Electron OAuth callback error:', error)
+    console.error('Electron OAuth callback error:', error instanceof Error ? error.message : 'unknown')
     
     const errorMessage = error instanceof Error ? error.message : 'Unknown error'
     return NextResponse.redirect(

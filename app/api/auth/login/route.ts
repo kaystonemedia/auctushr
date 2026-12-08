@@ -2,11 +2,16 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@supabase/supabase-js'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { isMigratedFirestoreProfile, profileNeedsPasswordSetup } from '@/lib/migrated-profile'
+import { isSameOriginRequest } from '@/lib/request-origin'
 
 export const dynamic = 'force-dynamic'
 
 export async function POST(request: Request) {
   try {
+    if (!isSameOriginRequest(request)) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    }
+
     const { email, password } = await request.json()
     const normalizedEmail = String(email || '').trim().toLowerCase()
 

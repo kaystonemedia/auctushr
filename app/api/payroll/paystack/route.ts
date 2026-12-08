@@ -3,6 +3,7 @@ import { genericPaymentService, GenericPayrollItem } from '@/lib/generic-payment
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { requireRole } from '@/lib/api-auth'
 import { getBiweeklyPeriodForDate, periodStartDateString, periodEndDateString } from '@/lib/pay-periods'
+import { getDefaultPayrollCurrency, loadPayoutRecipient } from '@/lib/payroll-payout'
 
 export async function POST(request: NextRequest) {
   const auth = await requireRole(request, ['admin'])
@@ -19,6 +20,7 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    const defaultCurrency = await getDefaultPayrollCurrency()
     const currentPeriod = getBiweeklyPeriodForDate(new Date())
     const periodStart = periodStartDateString(currentPeriod)
     const periodEnd = periodEndDateString(currentPeriod)
@@ -36,39 +38,20 @@ export async function POST(request: NextRequest) {
         )
       }
 
-      let { data: profile } = await supabaseAdmin
-        .from('profiles')
-        .select('id, first_name, last_name, mobile_number, bank_account, salary, status')
-        .eq('id', item.employeeId)
-        .maybeSingle()
-      if (!profile) {
-        ;({ data: profile } = await supabaseAdmin
-          .from('profiles')
-          .select('id, first_name, last_name, mobile_number, bank_account, salary, status')
-          .eq('auth_user_id', item.employeeId)
-          .maybeSingle())
-      }
-      if (!profile) {
+      const recipient = await loadPayoutRecipient(item.employeeId)
+      if (!recipient) {
         return NextResponse.json({ error: `Employee ${item.employeeId} not found` }, { status: 400 })
       }
-
-      const employeeName = `${profile.first_name || ''} ${profile.last_name || ''}`.trim()
-      const salary = profile.salary == null ? null : Number(profile.salary)
+      const { profileId, employeeName, salary, bankAccount, mobileNumber } = recipient
       if (salary != null && amount > salary) {
         return NextResponse.json(
-          { error: `Amount for ${employeeName || profile.id} is higher than their salary on file` },
+          { error: `Amount for ${employeeName || profileId} is higher than their salary on file` },
           { status: 400 }
         )
       }
-
-      const bank = (profile.bank_account || null) as { accountNumber?: string; bankCode?: string; accountName?: string } | null
-      const bankAccount = bank?.accountNumber && bank?.bankCode
-        ? { accountNumber: bank.accountNumber, bankCode: bank.bankCode, accountName: bank.accountName || employeeName }
-        : undefined
-      const mobileNumber = profile.mobile_number || undefined
       if (!bankAccount && !mobileNumber) {
         return NextResponse.json(
-          { error: `${employeeName || profile.id} has no bank account or mobile number on their profile` },
+          { error: `${employeeName || profileId} has no bank account or mobile number on their profile` },
           { status: 400 }
         )
       }
@@ -78,7 +61,7 @@ export async function POST(request: NextRequest) {
       const { data: periodRows } = await supabaseAdmin
         .from('payroll_entries')
         .select('status, payment')
-        .eq('employee_id', profile.id)
+        .eq('employee_id', profileId)
         .eq('period_start_date', periodStart)
         .eq('period_end_date', periodEnd)
       const alreadyPaid = (periodRows || []).some((row) => {
@@ -87,16 +70,16 @@ export async function POST(request: NextRequest) {
       })
       if (alreadyPaid) {
         return NextResponse.json(
-          { error: `${employeeName || profile.id} has already been paid (or a payment is in progress) for this pay period` },
+          { error: `${employeeName || profileId} has already been paid (or a payment is in progress) for this pay period` },
           { status: 409 }
         )
       }
 
       payrollItems.push({
-        employeeId: profile.id,
+        employeeId: profileId,
         employeeName,
         netSalary: amount,
-        currency: item.currency || 'GHS',
+        currency: item.currency || defaultCurrency,
         mobileNumber,
         bankAccount
       })
@@ -105,8 +88,10 @@ export async function POST(request: NextRequest) {
     // Process payments using the configured provider
     const results = await genericPaymentService.processPayrollPayment(payrollItems)
 
-    // Persist payment metadata to payroll_entries (best-effort)
-    try {
+    // Record every payout in payroll_entries so the webhook can reconcile it. Money may
+    // already have moved, so a failed write is reported back instead of being ignored.
+    const unrecorded: Array<{ employeeId: string; reference: string | null; error: string }> = []
+    {
       const itemByEmployeeId = new Map<string, GenericPayrollItem>()
       for (const item of payrollItems) {
         itemByEmployeeId.set(item.employeeId, item)
@@ -128,7 +113,7 @@ export async function POST(request: NextRequest) {
           updatedAt: new Date().toISOString()
         }
 
-        const { data: existingRows } = await supabaseAdmin
+        const { data: existingRows, error: lookupError } = await supabaseAdmin
           .from('payroll_entries')
           .select('id, payment')
           .eq('employee_id', original.employeeId)
@@ -143,8 +128,11 @@ export async function POST(request: NextRequest) {
           : result.status === 'success' ? 'paid' : result.status === 'pending' ? 'processed' : 'cancelled'
         const paymentDate = nextStatus === 'paid' ? new Date().toISOString() : null
 
-        if (existingRows && existingRows.length > 0) {
-          await supabaseAdmin
+        let writeError = lookupError
+        if (lookupError) {
+          // reported below
+        } else if (existingRows && existingRows.length > 0) {
+          ;({ error: writeError } = await supabaseAdmin
             .from('payroll_entries')
             .update({
               ...(nextStatus ? { status: nextStatus } : {}),
@@ -154,9 +142,9 @@ export async function POST(request: NextRequest) {
                 ...payment
               }
             })
-            .eq('id', existingRows[0].id)
+            .eq('id', existingRows[0].id))
         } else {
-          await supabaseAdmin.from('payroll_entries').insert({
+          ;({ error: writeError } = await supabaseAdmin.from('payroll_entries').insert({
             employee_id: original.employeeId,
             period_start_date: periodStart,
             period_end_date: periodEnd,
@@ -165,11 +153,14 @@ export async function POST(request: NextRequest) {
             status: nextStatus || 'pending',
             ...(paymentDate ? { payment_date: paymentDate } : {}),
             payment
-          })
+          }))
+        }
+
+        if (writeError) {
+          console.error('Payout not recorded in payroll_entries:', original.employeeId, result.reference || 'no reference', writeError.message)
+          unrecorded.push({ employeeId: original.employeeId, reference: result.reference || null, error: writeError.message })
         }
       }
-    } catch (persistError) {
-      console.warn('Failed to persist payment metadata to payroll_entries:', persistError)
     }
     
     // Check if all payments were successful
@@ -183,6 +174,8 @@ export async function POST(request: NextRequest) {
       successful: successCount,
       failed: errorCount,
       pending: pendingCount,
+      // Payouts that were sent but could not be saved; check them by reference in Paystack
+      unrecorded,
       results: results
     }
 

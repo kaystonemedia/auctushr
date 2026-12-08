@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { genericPaymentService, GenericPayrollItem } from '@/lib/generic-payment-service'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { requireRole } from '@/lib/api-auth'
+import { getDefaultPayrollCurrency, loadPayoutRecipient } from '@/lib/payroll-payout'
 
 export async function POST(request: NextRequest) {
   const auth = await requireRole(request, ['admin'])
@@ -17,23 +18,22 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Resolve employee profile id by profile id or auth uid
-    const { data: employeeProfile, error: employeeError } = await supabaseAdmin
-      .from('profiles')
-      .select('id')
-      .or(`id.eq.${employeeId},auth_user_id.eq.${employeeId}`)
-      .maybeSingle()
-
-    if (employeeError) {
-      throw employeeError
-    }
-
-    if (!employeeProfile) {
+    // The recipient comes from the employee's profile: the stored payment record has
+    // no account details, so retries used to be sent with an empty mobile number
+    const recipient = await loadPayoutRecipient(String(employeeId))
+    if (!recipient) {
       return NextResponse.json(
         { error: 'Employee profile not found' },
         { status: 404 }
       )
     }
+    if (!recipient.bankAccount && !recipient.mobileNumber) {
+      return NextResponse.json(
+        { error: `${recipient.employeeName || 'This employee'} has no bank account or mobile number on their profile` },
+        { status: 400 }
+      )
+    }
+    const employeeProfile = { id: recipient.profileId }
 
     const { data: rows, error: fetchError } = await supabaseAdmin
       .from('payroll_entries')
@@ -56,18 +56,23 @@ export async function POST(request: NextRequest) {
 
     const payrollEntry = rows[0]
     const payment = (payrollEntry.payment || {}) as Record<string, unknown>
+
+    // Only a payment that failed may be retried; a pending or successful one would pay twice
+    if (payment.status !== 'error' && payment.status !== 'failed') {
+      return NextResponse.json(
+        { error: `This payment is ${String(payment.status || 'not failed')} and cannot be retried` },
+        { status: 409 }
+      )
+    }
     
     // Build payroll item for retry
     const payrollItem: GenericPayrollItem = {
-      employeeId: employeeId,
-      employeeName: (payment.employeeName as string) || 'Employee',
+      employeeId: recipient.profileId,
+      employeeName: recipient.employeeName || (payment.employeeName as string) || 'Employee',
       netSalary: Number(payrollEntry.net_salary || 0),
-      currency: (payment.currency as string) || 'GHS',
-      ...(payment.mobileNumber
-        ? { mobileNumber: payment.mobileNumber as string }
-        : payment.bankAccount
-        ? { bankAccount: payment.bankAccount as Record<string, string> }
-        : { mobileNumber: '' })
+      currency: (payment.currency as string) || (await getDefaultPayrollCurrency()),
+      mobileNumber: recipient.mobileNumber,
+      bankAccount: recipient.bankAccount
     }
 
     // Update status to retrying

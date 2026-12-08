@@ -142,40 +142,14 @@ export function BulkPayrollProcessor({ onSuccess, onCancel }: BulkPayrollProcess
       const selectedEmployeeData = employees.filter(emp => selectedEmployees.has(emp.id))
       
       // Validate selected employees - check for various field names and salary
-      console.log('=== VALIDATION DEBUG ===')
-      console.log('Selected employees:', selectedEmployeeData.map(emp => ({
-        name: `${emp.firstName} ${emp.lastName}`,
-        id: emp.id,
-        salary: emp.salary,
-        allFields: Object.keys(emp)
-      })))
-      
       const invalidEmployees = selectedEmployeeData.filter(emp => {
         const hasMobileNumber = emp.mobileNumber || emp.mobile_number || emp.phoneNumber || emp.phone_number
         const hasBankAccount = emp.bankAccount || emp.bank_account
         const hasValidSalary = (employeeSalaries[emp.id] && employeeSalaries[emp.id] > 0) || (emp.salary && emp.salary > 0)
         
-        console.log(`Checking ${emp.firstName} ${emp.lastName}:`, {
-          mobileNumber: emp.mobileNumber,
-          mobile_number: emp.mobile_number,
-          phoneNumber: emp.phoneNumber,
-          phone_number: emp.phone_number,
-          bankAccount: emp.bankAccount,
-          bank_account: emp.bank_account,
-          salary: emp.salary,
-          manualSalary: employeeSalaries[emp.id],
-          finalSalary: employeeSalaries[emp.id] || emp.salary,
-          hasMobileNumber,
-          hasBankAccount,
-          hasValidSalary,
-          isValid: !!(hasMobileNumber || hasBankAccount) && hasValidSalary
-        })
-        
         return (!hasMobileNumber && !hasBankAccount) || !hasValidSalary
       })
       
-      console.log('Invalid employees:', invalidEmployees.map(emp => `${emp.firstName} ${emp.lastName}`))
-      console.log('=== END VALIDATION DEBUG ===')
 
       if (invalidEmployees.length > 0) {
         const invalidNames = invalidEmployees.map(e => `${e.firstName} ${e.lastName}`).join(', ')
@@ -183,12 +157,6 @@ export function BulkPayrollProcessor({ onSuccess, onCancel }: BulkPayrollProcess
         setProcessing(false)
         return
       }
-
-      console.log('All selected employees have payment details:', selectedEmployeeData.map(emp => ({
-        name: `${emp.firstName} ${emp.lastName}`,
-        mobileNumber: emp.mobileNumber,
-        bankAccount: emp.bankAccount
-      })))
 
       // Build payroll items
       const payrollItems: GenericPayrollItem[] = selectedEmployeeData.map(employee => {
@@ -232,7 +200,6 @@ export function BulkPayrollProcessor({ onSuccess, onCancel }: BulkPayrollProcess
       }
 
       const result = await response.json()
-      console.log('Bulk payment result:', result)
 
       if (result.error) {
         throw new Error(result.error)
@@ -243,7 +210,8 @@ export function BulkPayrollProcessor({ onSuccess, onCancel }: BulkPayrollProcess
         employeeId: res.employeeId,
         employeeName: selectedEmployeeData.find(e => e.id === res.employeeId)?.firstName + ' ' + selectedEmployeeData.find(e => e.id === res.employeeId)?.lastName || 'Unknown',
         status: res.status,
-        amount: selectedEmployeeData.find(e => e.id === res.employeeId)?.salary || 0,
+        // The net pay that was sent, not the gross salary
+        amount: payrollItems.find(item => item.employeeId === res.employeeId)?.netSalary || 0,
         error: res.error,
         transactionId: res.transactionId,
         reference: res.reference
