@@ -260,29 +260,24 @@ drop policy if exists "kpi_scores_insert_manager_admin" on public.kpi_scores;
 drop policy if exists "kpi_scores_update_participants" on public.kpi_scores;
 drop policy if exists "kpi_scores_delete_manager_admin" on public.kpi_scores;
 
+-- Managers only see and score their own team (before: every employee's scores)
 create policy "kpi_scores_read_participants" on public.kpi_scores
 for select using (
   employee_id = public.current_profile_id()
-  or public.is_manager_or_admin()
+  or public.can_manage_employee(employee_id)
 );
 create policy "kpi_scores_insert_manager_admin" on public.kpi_scores
-for insert with check (
-  public.is_admin()
-  or (public.is_manager_or_admin() and employee_id <> public.current_profile_id())
-);
+for insert with check (public.can_manage_employee(employee_id));
 create policy "kpi_scores_update_participants" on public.kpi_scores
 for update using (
   employee_id = public.current_profile_id()
-  or public.is_manager_or_admin()
+  or public.can_manage_employee(employee_id)
 ) with check (
   employee_id = public.current_profile_id()
-  or public.is_manager_or_admin()
+  or public.can_manage_employee(employee_id)
 );
 create policy "kpi_scores_delete_manager_admin" on public.kpi_scores
-for delete using (
-  public.is_admin()
-  or (public.is_manager_or_admin() and employee_id <> public.current_profile_id())
-);
+for delete using (public.can_manage_employee(employee_id));
 
 create or replace function public.protect_kpi_score_columns()
 returns trigger
@@ -344,6 +339,39 @@ with check (public.can_manage_employee(employee_id));
 
 create policy "monitoring_events_staff_delete" on public.monitoring_events
 for delete using (public.can_manage_employee(employee_id));
+
+-- =====================================================
+-- documents (file records; the files themselves are in the private bucket)
+-- =====================================================
+-- Same rule as the API (lib/document-files.ts): the owner, the person the document
+-- is about, people it is shared with, admins and those people's own manager can
+-- read it. Only the owner and admins can change or delete it. Before, every
+-- manager could read and change every document record.
+drop policy if exists "documents_owner_manager_admin" on public.documents;
+drop policy if exists "documents_read" on public.documents;
+drop policy if exists "documents_insert_own" on public.documents;
+drop policy if exists "documents_update_owner_admin" on public.documents;
+drop policy if exists "documents_delete_owner_admin" on public.documents;
+
+create policy "documents_read" on public.documents
+for select using (
+  owner_id = public.current_profile_id()
+  or employee_id = public.current_profile_id()
+  or coalesce(metadata->'sharedWith', '[]'::jsonb) ? public.current_profile_id()::text
+  or coalesce(metadata->'sharedWith', '[]'::jsonb) ? auth.uid()::text
+  or public.can_manage_employee(owner_id)
+  or public.can_manage_employee(employee_id)
+);
+
+create policy "documents_insert_own" on public.documents
+for insert with check (owner_id = public.current_profile_id() or public.is_admin());
+
+create policy "documents_update_owner_admin" on public.documents
+for update using (owner_id = public.current_profile_id() or public.is_admin())
+with check (owner_id = public.current_profile_id() or public.is_admin());
+
+create policy "documents_delete_owner_admin" on public.documents
+for delete using (owner_id = public.current_profile_id() or public.is_admin());
 
 -- After running, look for rows that may have been changed by their own employee:
 --   select id, employee_id, status, approved_by, updated_at from public.leave_requests

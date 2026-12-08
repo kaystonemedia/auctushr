@@ -51,23 +51,14 @@ export function DesktopAppPopup({ isOpen, onClose }: DesktopAppPopupProps) {
       return
     }
 
-    const authData = {
-      token: authToken,
-      user: {
-        uid: user.uid || user.id,
-        email: user.email,
-        name: user.name || user.email,
-        role: user.role || 'employee'
-      }
-    }
-
     // The desktop app starts its own sign-in; a token in the link would be accepted
     // from any page, so the desktop no longer trusts one
     const protocolUrl = 'auctushr://auth/start'
 
     try {
-      localStorage.setItem('desktopAuthData', JSON.stringify(authData))
-      localStorage.setItem('desktopAuthTimestamp', Date.now().toString())
+      // No login token is stored for the desktop app any more; it signs in by itself
+      localStorage.removeItem('desktopAuthData')
+      localStorage.removeItem('desktopAuthTimestamp')
 
       const iframe = document.createElement('iframe')
       iframe.style.display = 'none'
