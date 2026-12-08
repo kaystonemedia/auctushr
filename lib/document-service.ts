@@ -18,6 +18,7 @@ import {
 } from '@/lib/data/firestore'
 import { db } from './firebase'
 import { documentStorage } from './document-storage'
+import { deleteDocumentFile } from './supabase-storage'
 import { sendDocumentUpdateNotification } from './notifications'
 import { 
   Document, 
@@ -205,8 +206,8 @@ export class DocumentService {
         throw new Error('Delete access denied')
       }
 
-      // Delete from storage
-      await documentStorage.deleteDocument(documentId)
+      // Delete the stored file (server checks the caller is the owner or an admin)
+      await deleteDocumentFile(documentId)
 
       // Delete from Firestore
       await deleteDoc(docRef)

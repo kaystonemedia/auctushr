@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Progress } from '@/components/ui/progress'
 import { Separator } from '@/components/ui/separator'
 import { DocumentService } from '@/lib/document-service'
+import { getDocumentFileUrl } from '@/lib/supabase-storage'
 import { Document, DocumentType, DocumentCategory, DocumentStatus, ApprovalStatus } from '@/types/document'
 import { 
   Upload, 
@@ -91,8 +92,17 @@ export default function DocumentsPage() {
 
   const handleDownload = async (document: Document) => {
     try {
-      // Open the document URL in a new tab
-      window.open(document.fileUrl, '_blank')
+      // Open the tab now (browsers block pop-ups opened after an await), then
+      // point it at a short-lived signed link from the server.
+      const tab = window.open('', '_blank')
+      try {
+        const url = await getDocumentFileUrl(document.id)
+        if (tab) tab.location.href = url
+        else window.location.href = url
+      } catch (openError) {
+        tab?.close()
+        throw openError
+      }
       
       // Update access count
       const documentService = new DocumentService()

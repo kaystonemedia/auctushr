@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authenticateRequest } from '@/lib/api-auth'
 import { supabaseAdmin } from '@/lib/supabase/admin'
+import { ALLOWED_AVATAR_TYPES, AVATARS_BUCKET } from '@/lib/document-files'
 
 const MAX_BYTES = 5 * 1024 * 1024
-const BUCKET = 'documents'
+// Profile pictures are shown everywhere through plain links, so they live in
+// their own public bucket; employee documents stay in the private one.
+const BUCKET = AVATARS_BUCKET
 
 export async function POST(request: NextRequest) {
   try {
@@ -18,15 +21,16 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'file is required' }, { status: 400 })
     }
 
-    if (!file.type.startsWith('image/')) {
-      return NextResponse.json({ error: 'Please upload an image file' }, { status: 400 })
+    // No SVG: it can carry scripts and would be served from a public link.
+    const ext = ALLOWED_AVATAR_TYPES[file.type]
+    if (!ext) {
+      return NextResponse.json({ error: 'Please upload a JPG, PNG, WebP or GIF image' }, { status: 400 })
     }
     if (file.size > MAX_BYTES) {
       return NextResponse.json({ error: 'Image must be under 5MB' }, { status: 400 })
     }
 
     const profileId = authResult.user.profileId
-    const ext = file.name.split('.').pop() || 'jpg'
     const storagePath = `profile-images/${profileId}/${Date.now()}.${ext}`
 
     const buffer = Buffer.from(await file.arrayBuffer())

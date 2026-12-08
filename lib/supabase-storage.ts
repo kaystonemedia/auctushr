@@ -1,79 +1,61 @@
 import { supabaseClient as supabase } from './supabase/client'
 
-export async function uploadFile(file: File, path: string): Promise<string> {
-  try {
-    const fileExt = file.name.split('.').pop()
-    const fileName = `${Date.now()}-${Math.random().toString(36).substring(2)}.${fileExt}`
-    const filePath = `${path}/${fileName}`
+// Browser helpers for the private documents bucket. The server decides where a
+// file goes and who may read it (see app/api/documents/*); the browser never
+// gets a permanent public link.
 
-    const { data, error } = await supabase.storage
-      .from('documents')
-      .upload(filePath, file, {
-        cacheControl: '3600',
-        upsert: false
-      })
+const DOCUMENTS_BUCKET = 'documents'
 
-    if (error) {
-      throw error
-    }
+/** Uploads a document file and returns its object path in the bucket. */
+export async function uploadFile(file: File, category: string): Promise<string> {
+  const response = await fetch('/api/documents/upload-url', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      fileName: file.name,
+      mimeType: file.type,
+      size: file.size,
+      category,
+    }),
+  })
+  const payload = await response.json().catch(() => ({}))
+  if (!response.ok) {
+    throw new Error(payload.error || 'Could not prepare the upload')
+  }
 
-    // Get public URL
-    const { data: publicData } = supabase.storage
-      .from('documents')
-      .getPublicUrl(filePath)
-
-    return publicData.publicUrl
-  } catch (error) {
+  const { error } = await supabase.storage
+    .from(DOCUMENTS_BUCKET)
+    .uploadToSignedUrl(payload.path, payload.token, file, { contentType: file.type })
+  if (error) {
     console.error('Error uploading file:', error)
     throw error
   }
+
+  return payload.path as string
 }
 
-export async function deleteFile(path: string): Promise<void> {
-  try {
-    const { error } = await supabase.storage
-      .from('documents')
-      .remove([path])
-
-    if (error) {
-      throw error
-    }
-  } catch (error) {
-    console.error('Error deleting file:', error)
-    throw error
+/** Short-lived signed link to a stored document, after a server access check. */
+export async function getDocumentFileUrl(documentId: string): Promise<string> {
+  const response = await fetch(`/api/documents/${encodeURIComponent(documentId)}/file`, {
+    credentials: 'include',
+    cache: 'no-store',
+  })
+  const payload = await response.json().catch(() => ({}))
+  if (!response.ok || !payload.url) {
+    throw new Error(payload.error || 'Could not open the document')
   }
+  return payload.url as string
 }
 
-export async function getFileUrl(path: string): Promise<string> {
-  try {
-    const { data } = supabase.storage
-      .from('documents')
-      .getPublicUrl(path)
-
-    return data.publicUrl
-  } catch (error) {
-    console.error('Error getting file URL:', error)
-    throw error
+/** Deletes a document's stored file (owner or admin only). */
+export async function deleteDocumentFile(documentId: string): Promise<void> {
+  const response = await fetch(`/api/documents/${encodeURIComponent(documentId)}/file`, {
+    method: 'DELETE',
+    credentials: 'include',
+  })
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}))
+    throw new Error(payload.error || 'Could not delete the document file')
   }
 }
-
-export async function listFiles(path: string): Promise<any[]> {
-  try {
-    const { data, error } = await supabase.storage
-      .from('documents')
-      .list(path, {
-        limit: 100,
-        offset: 0,
-        sortBy: { column: 'name', order: 'asc' }
-      })
-
-    if (error) {
-      throw error
-    }
-
-    return data || []
-  } catch (error) {
-    console.error('Error listing files:', error)
-    throw error
-  }
-} 

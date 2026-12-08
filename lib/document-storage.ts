@@ -11,7 +11,7 @@
  * - firebase: Firebase Storage (requires Blaze plan)
  */
 
-import { uploadFile as supabaseUpload, deleteFile as supabaseDelete, getFileUrl as supabaseGetUrl } from './supabase-storage'
+import { uploadFile as supabaseUpload, deleteDocumentFile, getDocumentFileUrl } from './supabase-storage'
 // import { uploadFile as cloudinaryUpload, deleteFile as cloudinaryDelete, getFileUrl as cloudinaryGetUrl } from './cloudinary-storage'
 import { doc, updateDoc, getDoc, setDoc, deleteDoc, collection, query, where, orderBy, getDocs, limit } from '@/lib/data/firestore'
 import { db } from './firebase'
@@ -24,27 +24,14 @@ const STORAGE_PROVIDER: StorageProvider = process.env.NEXT_PUBLIC_STORAGE_PROVID
 
 // File validation constants
 const MAX_FILE_SIZE = 50 * 1024 * 1024 // 50MB
+// Must match ALLOWED_DOCUMENT_TYPES in lib/document-files.ts (the server and the
+// storage bucket enforce the same list).
 const ALLOWED_MIME_TYPES = [
-  // Documents
   'application/pdf',
   'application/msword',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document', // .docx
-  'application/vnd.ms-excel',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', // .xlsx
-  'application/vnd.ms-powerpoint',
-  'application/vnd.openxmlformats-officedocument.presentationml.presentation', // .pptx
-  // Images
   'image/jpeg',
   'image/png',
-  'image/gif',
-  'image/webp',
-  // Text
-  'text/plain',
-  'text/csv',
-  // Archives
-  'application/zip',
-  'application/x-zip-compressed',
-  'application/x-rar-compressed'
 ]
 
 export interface UploadOptions {
@@ -97,7 +84,7 @@ class DocumentStorageService {
 
     // Additional validation: check file extension as fallback
     const fileExtension = file.name.split('.').pop()?.toLowerCase()
-    const allowedExtensions = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'jpg', 'jpeg', 'png', 'gif', 'webp', 'txt', 'csv', 'zip', 'rar']
+    const allowedExtensions = ['pdf', 'doc', 'docx', 'jpg', 'jpeg', 'png']
     if (fileExtension && !allowedExtensions.includes(fileExtension)) {
       throw new Error(`File extension ".${fileExtension}" is not allowed`)
     }
@@ -113,8 +100,10 @@ class DocumentStorageService {
 
       switch (this.provider) {
         case 'supabase':
-          url = await supabaseUpload(file, path)
-          filePath = `${path}/${file.name}`
+          // Private bucket: no public link is stored; the file is opened through
+          // /api/documents/[id]/file, which hands out a short-lived signed link.
+          filePath = await supabaseUpload(file, path.split('/').pop() || 'general')
+          url = ''
           break
 
         case 'cloudinary':
@@ -226,7 +215,7 @@ class DocumentStorageService {
       // Delete from storage provider
       switch (metadata.provider) {
         case 'supabase':
-          await supabaseDelete(metadata.path)
+          await deleteDocumentFile(documentId)
           break
 
         case 'cloudinary':
@@ -278,7 +267,7 @@ class DocumentStorageService {
         lastAccessed: new Date()
       })
 
-      return metadata.url
+      return metadata.provider === 'supabase' ? await getDocumentFileUrl(documentId) : metadata.url
     } catch (error) {
       console.error('Error getting document URL:', error)
       throw error
