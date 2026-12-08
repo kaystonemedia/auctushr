@@ -261,11 +261,4 @@ export async function createManagerAccount(
   }
 }
 
-export async function createTestUser() {
-  const email = 'test@example.com'
-  const password = 'testpassword123'
-  const name = 'Test User'
-  return signUp(email, password, name, 'employee')
-}
-
 export { signOutUser }

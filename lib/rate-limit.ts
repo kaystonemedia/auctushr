@@ -87,21 +87,24 @@ export function checkRateLimit(
  * Get client IP from request
  */
 export function getClientIP(request: Request | { headers: Headers }): string {
-  // Try various headers (for proxies/load balancers)
   const headers = 'headers' in request ? request.headers : request as Headers
-  const forwardedFor = headers.get('x-forwarded-for')
+
+  // Vercel sets x-real-ip to the address that actually connected; clients cannot
+  // choose it. The first x-forwarded-for entry can be typed in by the client, so it
+  // is only a fallback (for hosts that do not set x-real-ip).
   const realIP = headers.get('x-real-ip')
-  const cfConnectingIP = headers.get('cf-connecting-ip')
-
-  if (forwardedFor) {
-    // x-forwarded-for can contain multiple IPs, take the first one
-    return forwardedFor.split(',')[0].trim()
-  }
-
   if (realIP) {
-    return realIP
+    return realIP.trim()
   }
 
+  const forwardedFor = headers.get('x-forwarded-for')
+  if (forwardedFor) {
+    // The last entry was added by the nearest proxy, so it is the hardest to fake
+    const parts = forwardedFor.split(',').map((part) => part.trim()).filter(Boolean)
+    if (parts.length > 0) return parts[parts.length - 1]
+  }
+
+  const cfConnectingIP = headers.get('cf-connecting-ip')
   if (cfConnectingIP) {
     return cfConnectingIP
   }

@@ -6,6 +6,15 @@ const PRODUCTION_API_BASE_URL = 'https://auctushr.com/api';
 const LOCAL_API_BASE_URL = 'http://localhost:3000/api';
 let API_BASE_URL = DEFAULT_API_BASE_URL;
 
+// Addresses the extension may send attendance data and the login token to
+const ALLOWED_API_BASE_URLS = [
+  'https://www.auctushr.com/api',
+  PRODUCTION_API_BASE_URL,
+  DEFAULT_API_BASE_URL,
+  LOCAL_API_BASE_URL
+];
+
+
 // Web activity tracking
 const WEB_ACTIVITY_TYPES = {
   NAVIGATION: 'navigation',
@@ -126,8 +135,8 @@ async function loadConfiguration() {
       API_BASE_URL = LOCAL_API_BASE_URL;
     } else if (environment === 'production') {
       API_BASE_URL = PRODUCTION_API_BASE_URL;
-    } else if (apiBaseUrl) {
-      API_BASE_URL = apiBaseUrl;
+    } else if (apiBaseUrl && ALLOWED_API_BASE_URLS.includes(String(apiBaseUrl).replace(/\/+$/, ''))) {
+      API_BASE_URL = String(apiBaseUrl).replace(/\/+$/, '');
     } else {
       API_BASE_URL = DEFAULT_API_BASE_URL;
     }
@@ -209,8 +218,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return true;
 
     case 'SET_API_BASE_URL':
+      // The login token and tracking data go to this address, so only the extension's
+      // own pages (not content scripts running on websites) may change it, and only
+      // to one of the app's own addresses
+      if (sender.tab || sender.id !== chrome.runtime.id) {
+        sendResponse({ error: 'Not allowed' });
+        return true;
+      }
+      if (message.data?.apiBaseUrl && !ALLOWED_API_BASE_URLS.includes(String(message.data.apiBaseUrl).replace(/\/+$/, ''))) {
+        sendResponse({ error: 'Unknown server address' });
+        return true;
+      }
       if (message.data?.apiBaseUrl) {
-        API_BASE_URL = message.data.apiBaseUrl;
+        API_BASE_URL = String(message.data.apiBaseUrl).replace(/\/+$/, '');
         chrome.storage.local.set({ apiBaseUrl: API_BASE_URL }).then(() => {
           console.log('API base URL updated to:', API_BASE_URL);
           sendResponse({ success: true });

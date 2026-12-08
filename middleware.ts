@@ -12,16 +12,35 @@ const publicPaths = [
   "/images",
   "/assets",
   "/unauthorized",
-  "/test-auth",
-  "/test-scoring",
-  "/api/test",
   "/api/webhook",
   "/api/health",
   "/api/status"
 ]
 
+// Test and debug routes left in the tree. One of them sends a real Paystack transfer
+// and others echo parts of secrets, so they are switched off in production. Set
+// ENABLE_DEBUG_ROUTES=true to use them temporarily.
+const debugPathPrefixes = [
+  "/api/debug",
+  "/api/test",
+  "/api/payroll/test",
+  "/api/payroll/disable-test-mode",
+  "/api/email/test",
+  "/debug-assignments",
+  "/test-auth",
+  "/test-scoring",
+]
+
+function isDebugPath(pathname: string) {
+  return debugPathPrefixes.some((prefix) => pathname === prefix || pathname.startsWith(prefix + "/") || pathname.startsWith(prefix + "-"))
+}
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl
+
+  if (process.env.NODE_ENV === 'production' && process.env.ENABLE_DEBUG_ROUTES !== 'true' && isDebugPath(pathname)) {
+    return new NextResponse(null, { status: 404 })
+  }
 
   if (pathname === '/test-chunk' || pathname.startsWith('/test-chunk/')) {
     return NextResponse.redirect(new URL('/dashboard', request.url))
