@@ -192,8 +192,8 @@ export async function POST(request: NextRequest) {
     } else {
       // Try Resend API if available (Free tier: 3,000 emails/month, 100/day)
       try {
-        // Check for both RESEND_API_KEY (server-side) and NEXT_PUBLIC_RESEND_API_KEY (if set)
-        const resendApiKey = process.env.RESEND_API_KEY || process.env.NEXT_PUBLIC_RESEND_API_KEY
+        // Server-side only: a NEXT_PUBLIC_ name would be copied into browser code
+        const resendApiKey = process.env.RESEND_API_KEY
         
         if (resendApiKey) {
           try {

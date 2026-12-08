@@ -1,102 +1,65 @@
-# KayStoneHR
+# AuctusHR
 
-A modern HR management system built with Next.js and Firebase.
+HR management for small and medium teams: employees, attendance and monitoring,
+leave, payroll with Paystack payouts, performance reviews and KPIs, tasks and
+documents.
 
-## Features
+It ships as:
 
-- Employee Management
-- Attendance Tracking
-- Leave Management
-- Payroll Processing
-- Document Management
-- Role-based Access Control
-- Real-time Notifications
-- Analytics Dashboard
+- a web app (Next.js on Vercel),
+- a Windows desktop monitor (`electron/`) that tracks work sessions, idle time
+  and screenshots, and
+- a browser extension for attendance (`extension/`).
 
-## Tech Stack
+## Tech stack
 
-- Next.js 14
-- TypeScript
-- Firebase (Authentication, Firestore, Functions)
-- TailwindCSS
-- MongoDB (for data archival)
+- Next.js 15 (App Router), React 19, TypeScript, Tailwind and shadcn/ui
+- Supabase: Postgres with row-level security, Auth and Storage
+- Paystack for payroll transfers
+- Electron 45 for the desktop app
 
-## Prerequisites
+## Getting started
 
-- Node.js 18.x or later
-- npm or yarn
-- Firebase account
-- MongoDB account
-- Google Maps API key
+Requirements: Node 24 (see `.nvmrc`) and a Supabase project.
 
-## Environment Variables
-
-Create a `.env.local` file in the root directory with the following variables:
-
-```env
-NEXT_PUBLIC_FIREBASE_API_KEY=your_api_key
-NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=your_auth_domain
-NEXT_PUBLIC_FIREBASE_PROJECT_ID=your_project_id
-NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=your_storage_bucket
-NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=your_messaging_sender_id
-NEXT_PUBLIC_FIREBASE_APP_ID=your_app_id
-NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=your_google_maps_api_key
-FIREBASE_CLIENT_EMAIL=your_firebase_client_email
-FIREBASE_PRIVATE_KEY=your_firebase_private_key
-MONGODB_URI=your_mongodb_uri
+```bash
+npm ci
+cp .env.example .env    # fill in your Supabase and Paystack values
+npm run dev             # http://localhost:3000
 ```
 
-## Development
+Set up the database by running these in the Supabase SQL editor, in order:
 
-1. Install dependencies:
-   ```bash
-   npm install
-   ```
+1. `supabase/schema.sql`
+2. `supabase/protect-profile-columns.sql`
+3. `supabase/protect-hr-records.sql`
+4. `supabase/rate-limits.sql`
 
-2. Run the development server:
-   ```bash
-   npm run dev
-   ```
+All of them are safe to run again.
 
-3. Open [http://localhost:3000](http://localhost:3000) in your browser.
+## Commands
 
-## Deployment
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Development server |
+| `npm test` | Unit tests (`tests/`) |
+| `npm run typecheck` | TypeScript check |
+| `npm run build` | Production build (fails on type errors) |
+| `cd electron && npm run dist` | Windows desktop installer in `electron/dist/` |
 
-1. Install Vercel CLI:
-   ```bash
-   npm install -g vercel
-   ```
+CI (`.github/workflows/ci.yml`) runs tests, build and typecheck on every push.
 
-2. Login to Vercel:
-   ```bash
-   vercel login
-   ```
+## Deploying
 
-3. Deploy to Vercel:
-   ```bash
-   vercel
-   ```
+The web app deploys to Vercel. Set the environment variables from
+`.env.example` in the Vercel project. Keep `SUPABASE_SERVICE_ROLE_KEY` and the
+Paystack keys server-only, never under a `NEXT_PUBLIC_` name.
 
-4. Set up environment variables in Vercel:
-   - Go to your project settings in Vercel
-   - Navigate to the Environment Variables section
-   - Add all the variables from your `.env.local` file
+For payroll, set the Paystack webhook URL to
+`https://<your-domain>/api/webhooks/paystack`.
 
-5. Deploy Firebase Functions:
-   ```bash
-   cd functions
-   npm install
-   firebase deploy --only functions
-   ```
+## More
 
-## Contributing
-
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add some amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
-
-## License
-
-This project is licensed under the MIT License - see the LICENSE file for details.
+- `CLAUDE.md`: architecture and conventions
+- `SECURITY.md`: reporting security problems
+- `CONTRIBUTING.md`: how to make changes

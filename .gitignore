@@ -70,3 +70,6 @@ firebase-debug.*.log
 
 # Installed packages of the browser extension (rebuilt from extension/package-lock.json)
 /extension/node_modules/
+
+# Generated files
+.eslintcache
