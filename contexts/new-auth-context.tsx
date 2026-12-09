@@ -1,6 +1,7 @@
 'use client'
 
 import { createContext, useContext, useEffect, useState } from 'react'
+import { resetSupabaseSessionTokenCache } from '@/lib/supabase/client'
 import { toast } from 'react-hot-toast'
 import { useRouter, usePathname } from 'next/navigation'
 import { UserRole } from '@/types/user'
@@ -77,10 +78,21 @@ const roleBasedRoutes = {
 }
 
 async function fetchCurrentUser(): Promise<User | null> {
-  const response = await fetch('/api/auth/me', { cache: 'no-store' })
-  if (!response.ok) return null
-  const payload = await response.json()
-  return payload.user || null
+  const result = await fetchCurrentUserResult()
+  return result.user
+}
+
+// The profile lookup after sign-in, with the reason when it fails, so a refused or
+// failed request is not reported as a missing account
+async function fetchCurrentUserResult(): Promise<{ user: User | null; status: number }> {
+  try {
+    const response = await fetch('/api/auth/me', { cache: 'no-store' })
+    if (!response.ok) return { user: null, status: response.status }
+    const payload = await response.json()
+    return { user: payload.user || null, status: response.status }
+  } catch {
+    return { user: null, status: 0 }
+  }
 }
 
 async function fetchSessionToken(): Promise<string> {
@@ -184,9 +196,13 @@ export function NewAuthProvider({ children }: { children: React.ReactNode }) {
         throw new Error(code)
       }
 
-      const currentUser = await fetchCurrentUser()
+      // Signed in now: forget the failed token requests made while signed out
+      resetSupabaseSessionTokenCache()
+      const { user: currentUser, status } = await fetchCurrentUserResult()
       if (!currentUser) {
-        throw new Error('User profile not found')
+        if (status === 404) throw new Error('User profile not found')
+        if (status === 429) throw new Error('Too many requests right now. Please wait a minute and try again.')
+        throw new Error('Signed in, but your profile could not be loaded. Please try again.')
       }
 
       setUser(currentUser)

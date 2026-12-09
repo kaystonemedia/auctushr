@@ -49,8 +49,11 @@ export async function middleware(request: NextRequest) {
   // Rate limit API routes (especially public ones)
   if (pathname.startsWith('/api/')) {
     const ip = getClientIP(request)
-    // Stricter rate limits for public API endpoints
-    if (pathname.startsWith('/api/auth/') || pathname.startsWith('/api/webhook/')) {
+    // Strict per-IP limit only where passwords or invite codes can be guessed.
+    // Session reads such as /api/auth/me and /api/auth/token are counted per login
+    // below: under a 20-a-minute limit shared by the whole office they were refused
+    // right after a correct password, and the sign-in page said "No account found".
+    if (SIGN_IN_ENDPOINTS.includes(pathname) || pathname.startsWith('/api/webhook/')) {
       const rateLimitResponse = await rateLimit({
         windowMs: 60000, // 1 minute
         maxRequests: 20, // 20 requests per minute for auth/webhooks

@@ -27,6 +27,10 @@ const SESSION_TOKEN_TTL_MS = 4 * 60 * 1000
 let cachedSessionToken: string | null = null
 let cachedSessionTokenExpiresAt = 0
 let inflightSessionTokenFetch: Promise<string | null> | null = null
+// After a failed token request, wait before asking again. Every data poll used to
+// ask at once, which used up the request limit while signed out.
+const FAILED_TOKEN_RETRY_MS = 30 * 1000
+let lastFailedSessionTokenFetchAt = 0
 
 async function fetchSessionTokenFromApi(): Promise<string | null> {
   if (typeof window === 'undefined') return null
@@ -39,6 +43,10 @@ async function fetchSessionTokenFromApi(): Promise<string | null> {
     return inflightSessionTokenFetch
   }
 
+  if (Date.now() - lastFailedSessionTokenFetchAt < FAILED_TOKEN_RETRY_MS) {
+    return null
+  }
+
   inflightSessionTokenFetch = (async () => {
     try {
       const response = await fetch('/api/auth/token', {
@@ -48,6 +56,7 @@ async function fetchSessionTokenFromApi(): Promise<string | null> {
       if (!response.ok) {
         cachedSessionToken = null
         cachedSessionTokenExpiresAt = 0
+        lastFailedSessionTokenFetchAt = Date.now()
         return null
       }
       const payload = await response.json().catch(() => null)
@@ -55,6 +64,7 @@ async function fetchSessionTokenFromApi(): Promise<string | null> {
       if (typeof token === 'string' && token.length > 0) {
         cachedSessionToken = token
         cachedSessionTokenExpiresAt = Date.now() + SESSION_TOKEN_TTL_MS
+        lastFailedSessionTokenFetchAt = 0
         return token
       }
       cachedSessionToken = null
@@ -77,6 +87,7 @@ export function resetSupabaseSessionTokenCache() {
   cachedSessionToken = null
   cachedSessionTokenExpiresAt = 0
   inflightSessionTokenFetch = null
+  lastFailedSessionTokenFetchAt = 0
 }
 
 export async function primeSupabaseSessionToken(): Promise<string | null> {
