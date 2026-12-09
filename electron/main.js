@@ -3954,11 +3954,41 @@ class AuctusMonitor {
     try {
       return await this.sendAPIRequest(endpoint, options);
     } catch (error) {
-      if (error.statusCode === 401 && await this.refreshAuthToken()) {
-        return this.sendAPIRequest(endpoint, options);
+      if (error.statusCode === 401) {
+        if (await this.refreshAuthToken()) {
+          return this.sendAPIRequest(endpoint, options);
+        }
+        this.handleAuthExpired();
       }
       throw error;
     }
+  }
+
+  // The server rejected the login and it cannot be renewed. Say so and ask for a
+  // new sign-in, instead of showing "Authenticated" while nothing syncs.
+  handleAuthExpired() {
+    if (this.authExpiredHandled || !(this.authToken || this.userData?.token)) return;
+    this.authExpiredHandled = true;
+    console.log('Login expired and cannot be renewed; asking the user to sign in again');
+
+    // Stop locally without sending "stop": the shared session belongs to the
+    // server, and this app follows it again after the next sign-in
+    this.applyingServerSession = true;
+    try {
+      if (this.isMonitoring || this.isPaused) this.stopMonitoring();
+    } finally {
+      this.applyingServerSession = false;
+    }
+    this.pendingSessionAction = null;
+
+    this.authToken = null;
+    this.authUser = null;
+    this.userData = null;
+    for (const key of ['authToken', 'authUser', 'userData', 'webAppAuthData', 'webAppAuthTimestamp', 'authRefreshToken']) {
+      store.delete(key);
+    }
+    this.safeSendToMainWindow('auth-state-changed', { authenticated: false, user: null });
+    this.showTrayNotification('Please sign in again', 'Your AuctusHR login expired. Sign in to keep work sessions in sync.');
   }
 
   sendAPIRequest(endpoint, options = {}) {

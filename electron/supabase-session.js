@@ -24,7 +24,23 @@ function normalizeUser(userData, token) {
   }
 }
 
-function applyAuthSession(monitor, token, userData, store) {
+// Expiry of a Supabase access token (a JWT), in ms; null when it cannot be read
+function tokenExpiry(token) {
+  try {
+    const payload = JSON.parse(Buffer.from(String(token).split('.')[1], 'base64url').toString('utf8'))
+    return payload.exp ? payload.exp * 1000 : null
+  } catch (_) {
+    return null
+  }
+}
+
+// A saved login is only usable if its token is still valid or can be renewed
+function isUsableToken(token, store) {
+  const expiresAt = tokenExpiry(token)
+  return !expiresAt || expiresAt > Date.now() || Boolean(store.get('authRefreshToken'))
+}
+
+function applyAuthSession(monitor, token, userData, store, options = {}) {
   if (!token || !userData) {
     return false
   }
@@ -33,12 +49,18 @@ function applyAuthSession(monitor, token, userData, store) {
   monitor.authUser = normalized
   monitor.authToken = token
   monitor.userData = normalized
+  monitor.authExpiredHandled = false
 
   store.set('authUser', normalized)
   store.set('authToken', token)
   store.set('userData', normalized)
   store.set('webAppAuthData', { token, user: normalized })
-  store.set('webAppAuthTimestamp', Date.now())
+  // Restoring a saved login must not make it look newly signed in; that kept an
+  // expired token alive forever, so every sync call failed while the app said
+  // "Authenticated"
+  if (!options.restoring || !store.get('webAppAuthTimestamp')) {
+    store.set('webAppAuthTimestamp', Date.now())
+  }
   store.set('offlineMode', false)
   store.delete('firebaseUser')
 
@@ -58,8 +80,8 @@ function restoreStoredAuth(monitor, store) {
   const webAppTimestamp = store.get('webAppAuthTimestamp')
   if (webAppAuth?.token && webAppAuth?.user && webAppTimestamp) {
     const age = Date.now() - webAppTimestamp
-    if (age < 24 * 60 * 60 * 1000) {
-      return applyAuthSession(monitor, webAppAuth.token, webAppAuth.user, store)
+    if (age < 24 * 60 * 60 * 1000 && isUsableToken(webAppAuth.token, store)) {
+      return applyAuthSession(monitor, webAppAuth.token, webAppAuth.user, store, { restoring: true })
     }
     store.delete('webAppAuthData')
     store.delete('webAppAuthTimestamp')
@@ -67,8 +89,8 @@ function restoreStoredAuth(monitor, store) {
 
   const token = store.get('authToken')
   const user = store.get('authUser') || store.get('userData')
-  if (token && user) {
-    return applyAuthSession(monitor, token, user, store)
+  if (token && user && isUsableToken(token, store)) {
+    return applyAuthSession(monitor, token, user, store, { restoring: true })
   }
 
   return false
@@ -78,5 +100,6 @@ module.exports = {
   migrateLegacyStore,
   normalizeUser,
   applyAuthSession,
-  restoreStoredAuth
+  restoreStoredAuth,
+  tokenExpiry
 }
