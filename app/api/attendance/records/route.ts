@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authenticateRequest } from '@/lib/api-auth'
 import { supabaseAdmin } from '@/lib/supabase/admin'
-import { mapAttendanceRowToClient, todayDateString, type AttendanceRow } from '@/lib/attendance-mappers'
-import { createDailyCheckIn, cleanTimeZone } from '@/lib/attendance-checkin'
+import { mapAttendanceRowToClient, type AttendanceRow } from '@/lib/attendance-mappers'
+import { cleanTimeZone, localDateString } from '@/lib/attendance-date'
+import { createDailyCheckIn } from '@/lib/attendance-checkin'
 
 async function resolveTargetProfileId(
   acting: { profileId: string; uid: string; role: string },
@@ -32,6 +33,8 @@ export async function GET(request: NextRequest) {
     const fromDate = searchParams.get('fromDate')
     const toDate = searchParams.get('toDate')
     const employeeId = searchParams.get('employeeId')
+    // "Today" is the viewer's own calendar day (tz from the browser; UTC without it)
+    const todayLocal = localDateString(new Date(), cleanTimeZone(searchParams.get('tz')))
 
     const targetId = await resolveTargetProfileId(authResult.user, employeeId)
     if (!targetId) {
@@ -48,9 +51,9 @@ export async function GET(request: NextRequest) {
     } else if (!fromDate && !toDate && employeeId) {
       const d = new Date()
       d.setDate(d.getDate() - 90)
-      query = query.gte('date', d.toISOString().slice(0, 10))
+      query = query.gte('date', localDateString(d, cleanTimeZone(searchParams.get('tz'))))
     } else if (!fromDate && !toDate) {
-      query = query.eq('date', todayDateString())
+      query = query.eq('date', todayLocal)
     }
 
     if (employeeId || authResult.user.role === 'employee') {
@@ -64,7 +67,7 @@ export async function GET(request: NextRequest) {
       if (ids.length > 0) {
         query = query.in('employee_id', ids)
       } else {
-        return NextResponse.json({ records: [], todayRecord: null, date: date || todayDateString() })
+        return NextResponse.json({ records: [], todayRecord: null, date: date || todayLocal })
       }
     }
 
@@ -73,7 +76,7 @@ export async function GET(request: NextRequest) {
 
     const rows = (data || []) as AttendanceRow[]
     const records = rows.map((row) => mapAttendanceRowToClient(row))
-    const today = todayDateString()
+    const today = todayLocal
     // Match on the raw 'YYYY-MM-DD' column: the mapped record's date is a Date
     // object, so comparing it to a string never matched and the page always
     // offered Check In again instead of Check Out.

@@ -18,6 +18,7 @@ import { AttendanceCheckOut } from '@/components/attendance-check-out'
 import { TeamAttendanceOverview } from '@/components/team-attendance-overview'
 import { settingsClientService } from '@/lib/settings-client'
 import { Settings } from '@/types/settings'
+import { deviceDateString, deviceTimeZone } from '@/lib/attendance-date'
 
 export default function AttendancePage() {
   const { user, isLoading: authLoading } = useNewAuth()
@@ -92,10 +93,11 @@ export default function AttendancePage() {
     try {
       setLoading(true)
       const params = new URLSearchParams()
+      params.set('tz', deviceTimeZone())
       if (filters.startDate) params.set('fromDate', filters.startDate.toISOString().slice(0, 10))
       if (filters.endDate) params.set('toDate', filters.endDate.toISOString().slice(0, 10))
       if (!filters.startDate && !filters.endDate) {
-        params.set('date', new Date().toISOString().slice(0, 10))
+        params.set('date', deviceDateString())
       }
       if (user.role === 'employee') {
         params.set('employeeId', user.id)

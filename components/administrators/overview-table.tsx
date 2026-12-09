@@ -13,6 +13,7 @@ import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { Loader2 } from 'lucide-react'
 import { ProductivityService } from '@/lib/productivity-service'
+import { deviceDateString } from '@/lib/attendance-date'
 
 interface OverviewMember {
   id: string
@@ -55,7 +56,7 @@ export function OverviewTable({ viewType }: OverviewTableProps) {
         }>
         const byId = new Map(people.map((person) => [person.id, person]))
         const productivityService = ProductivityService.getInstance()
-        const todayParam = new Date().toISOString().slice(0, 10)
+        const todayParam = deviceDateString()
 
         const selected = people.filter((person) => {
           if (viewType === 'managers') return person.role === 'manager'

@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Calendar, Clock, CheckCircle2, XCircle, AlertCircle, FileText } from "lucide-react"
 import Link from "next/link"
+import { deviceDateString } from '@/lib/attendance-date'
 
 interface AttendanceRecord {
   status: 'present' | 'late' | 'absent'
@@ -38,11 +39,11 @@ export default function EmployeeDashboard() {
         const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1)
         const endOfMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0)
         const [todayRes, monthlyRes] = await Promise.all([
-          fetch(`/api/attendance/records?employeeId=${user.id}&date=${today.toISOString().slice(0, 10)}`, {
+          fetch(`/api/attendance/records?employeeId=${user.id}&date=${deviceDateString(today)}`, {
             credentials: 'include',
           }),
           fetch(
-            `/api/attendance/records?employeeId=${user.id}&fromDate=${startOfMonth.toISOString().slice(0, 10)}&toDate=${endOfMonth.toISOString().slice(0, 10)}`,
+            `/api/attendance/records?employeeId=${user.id}&fromDate=${deviceDateString(startOfMonth)}&toDate=${deviceDateString(endOfMonth)}`,
             { credentials: 'include' }
           ),
         ])

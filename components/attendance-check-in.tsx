@@ -8,6 +8,7 @@ import { LocationService } from '@/lib/location-service'
 import { AttendanceSettings, AttendanceRecord } from '@/types/attendance'
 import { LocationSettings } from '@/types/settings'
 import { captureLocation } from '@/lib/location-helper'
+import { deviceTimeZone } from '@/lib/attendance-date'
 
 interface Location {
   latitude: number
@@ -137,7 +138,7 @@ export function AttendanceCheckIn({ location: initialLocation, onSuccess }: Atte
       setLoading(true)
       setError(null)
 
-      const todayRes = await fetch('/api/attendance/records', { credentials: 'include' })
+      const todayRes = await fetch(`/api/attendance/records?tz=${encodeURIComponent(deviceTimeZone())}`, { credentials: 'include' })
       if (todayRes.ok) {
         const todayData = await todayRes.json()
         if (todayData.todayRecord && !todayData.todayRecord.checkOut) {

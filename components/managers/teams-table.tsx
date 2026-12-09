@@ -12,6 +12,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Loader2 } from 'lucide-react'
 import { ProductivityService } from '@/lib/productivity-service'
+import { deviceDateString } from '@/lib/attendance-date'
 
 interface TeamMember {
   id: string
@@ -54,7 +55,7 @@ export function TeamsTable({ managerId }: TeamsTableProps) {
         }>
 
         const team = allPeople.filter((person) => person.role === 'employee' && person.managerId === managerId)
-        const todayParam = new Date().toISOString().slice(0, 10)
+        const todayParam = deviceDateString()
         const productivityService = ProductivityService.getInstance()
 
         const allMembers = await Promise.all(

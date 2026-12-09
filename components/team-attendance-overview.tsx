@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { useNewAuth } from '@/contexts/new-auth-context'
 import { AttendanceRecord } from '@/types/attendance'
 import { Users, Clock, MapPin, AlertCircle } from 'lucide-react'
+import { deviceDateString } from '@/lib/attendance-date'
 
 interface TeamMember {
   id: string
@@ -27,7 +28,7 @@ export function TeamAttendanceOverview() {
 
       const [empRes, attRes] = await Promise.all([
         fetch('/api/employees', { credentials: 'include' }),
-        fetch(`/api/attendance/records?date=${new Date().toISOString().slice(0, 10)}`, {
+        fetch(`/api/attendance/records?date=${deviceDateString()}`, {
           credentials: 'include',
         }),
       ])

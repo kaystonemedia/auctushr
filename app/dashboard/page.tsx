@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { DesktopAppPopup } from '@/components/desktop-app-popup'
+import { deviceTimeZone } from '@/lib/attendance-date'
 
 export default function Dashboard() {
   const { user, isLoading } = useNewAuth()
@@ -49,7 +50,7 @@ export default function Dashboard() {
     setLoadingStats(true)
     try {
       const [dashboardRes, payrollRes] = await Promise.all([
-        fetch('/api/dashboard/summary', { credentials: 'include' }),
+        fetch(`/api/dashboard/summary?tz=${encodeURIComponent(deviceTimeZone())}`, { credentials: 'include' }),
         fetch('/api/payroll/insights', { credentials: 'include' }),
       ])
 

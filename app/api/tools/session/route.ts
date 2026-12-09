@@ -11,7 +11,8 @@ import {
   type StoredWorkSession,
   type WorkSessionAction,
 } from '@/lib/tools/work-session'
-import { createDailyCheckIn, cleanTimeZone } from '@/lib/attendance-checkin'
+import { createDailyCheckIn } from '@/lib/attendance-checkin'
+import { cleanTimeZone } from '@/lib/attendance-date'
 
 // The server owns the work session. The desktop app and the web app both read it
 // here and change it only by sending an action, so they cannot drift apart.

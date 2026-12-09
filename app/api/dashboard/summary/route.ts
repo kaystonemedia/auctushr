@@ -1,10 +1,8 @@
 import { NextResponse } from 'next/server'
+import { cleanTimeZone, localDateString } from '@/lib/attendance-date'
 import { authenticateRequest } from '@/lib/api-auth'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 
-function todayDateString() {
-  return new Date().toISOString().slice(0, 10)
-}
 
 async function loadTeamEmployees(role: string, profileId: string) {
   if (role === 'manager') {
@@ -35,7 +33,8 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
-    const today = todayDateString()
+    // The viewer's own calendar day (tz from the browser; UTC without it)
+    const today = localDateString(new Date(), cleanTimeZone(new URL(request.url).searchParams.get('tz')))
     const employees = await loadTeamEmployees(role, authResult.user.profileId)
     const teamIds = employees.map((e) => e.id)
 

@@ -1,5 +1,6 @@
 import { supabaseAdmin } from '@/lib/supabase/admin'
-import { todayDateString, type AttendanceRow } from '@/lib/attendance-mappers'
+import type { AttendanceRow } from '@/lib/attendance-mappers'
+import { localDateString } from '@/lib/attendance-date'
 import { insertAuditLog } from '@/lib/audit-insert'
 import { SettingsService } from '@/lib/settings'
 import { checkInLateness, type LateResult, type LateRuleSettings } from '@/lib/attendance-late'
@@ -25,7 +26,8 @@ export type CheckInResult =
   | { created: false; existing: { id: string } }
 
 export async function createDailyCheckIn(input: CheckInInput): Promise<CheckInResult> {
-  const date = todayDateString()
+  // The employee's own calendar day (UTC only when no time zone was sent)
+  const date = localDateString(new Date(), input.timeZone)
 
   const { data: existing, error: existingError } = await supabaseAdmin
     .from('attendance_records')
@@ -114,13 +116,4 @@ export async function createDailyCheckIn(input: CheckInInput): Promise<CheckInRe
   return { created: true, row: created as AttendanceRow, lateness }
 }
 
-/** Valid IANA time zone name, or undefined */
-export function cleanTimeZone(value: unknown): string | undefined {
-  if (typeof value !== 'string' || value.length > 64) return undefined
-  try {
-    new Intl.DateTimeFormat('en-GB', { timeZone: value })
-    return value
-  } catch {
-    return undefined
-  }
-}
+export { cleanTimeZone } from '@/lib/attendance-date'
