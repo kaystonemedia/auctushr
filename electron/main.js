@@ -987,13 +987,9 @@ class AuctusMonitor {
       }
     });
 
-    this.mainWindow.on('minimize', (event) => {
-      if (app.isQuiting || !this.shouldMinimizeToTray()) {
-        return;
-      }
-      event.preventDefault();
-      this.minimizeToTray();
-    });
+    // Minimize is a normal minimize: the app stays on the taskbar. Hiding it in the
+    // tray on minimize made people think it had closed. Only the close button (X)
+    // and "Minimize to Tray" send it to the tray, where monitoring keeps running.
 
     this.mainWindow.on('closed', () => {
       this.mainWindow = null;
@@ -1292,7 +1288,9 @@ class AuctusMonitor {
 
     // Window controls
     ipcMain.on('window-minimize', () => {
-      this.minimizeToTray();
+      if (this.mainWindow && !this.mainWindow.isDestroyed()) {
+        this.mainWindow.minimize();
+      }
     });
 
     ipcMain.on('window-maximize', () => {
