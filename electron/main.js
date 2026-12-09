@@ -2741,9 +2741,17 @@ class AuctusMonitor {
       return;
     }
 
-    url += '/dashboard';
-    console.log('Opening web app for authenticated user:', this.authUser.email, '→', url);
-    shell.openExternal(url);
+    // Open the web app signed in as this user (one-time code, like Slack and Teams).
+    // A browser that is already signed in keeps its own login.
+    this.makeAPIRequest('/api/auth/web-link', { method: 'POST', body: {} })
+      .then((response) => {
+        if (!response?.code) throw new Error('No sign-in code');
+        shell.openExternal(`${baseUrl}/api/auth/web-open?code=${encodeURIComponent(response.code)}`);
+      })
+      .catch((error) => {
+        console.log('Could not open the web app signed in, opening the dashboard:', error.message);
+        shell.openExternal(`${url}/dashboard`);
+      });
   }
 
   generateProductivityReport() {

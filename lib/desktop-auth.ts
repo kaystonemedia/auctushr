@@ -6,7 +6,11 @@ import { supabaseAdmin } from '@/lib/supabase/admin'
 // the signed-in web page asks for a one-time code, opens auctushr://auth/code?code=...,
 // and the desktop app swaps the code here for its own session.
 
-const LINK_CODE_TTL_MS = 2 * 60 * 1000
+// desktop: web app -> desktop app ("Open Desktop App")
+// web: desktop app -> browser ("Open Dashboard"), shorter because it signs a browser in
+export type LinkPurpose = 'desktop' | 'web'
+const LINK_CODE_TTL_MS: Record<LinkPurpose, number> = { desktop: 2 * 60 * 1000, web: 60 * 1000 }
+const LINK_KEY: Record<LinkPurpose, string> = { desktop: 'desktopLink', web: 'webLink' }
 
 /**
  * Gives the desktop app its own Supabase session (separate from the browser's), so it
@@ -59,10 +63,10 @@ export async function desktopUserPayload(authUser: AuthUser) {
 const sha256 = (value: string) => crypto.createHash('sha256').update(value).digest('hex')
 
 /**
- * A code that signs the desktop app in once, within two minutes. Only its hash is
+ * A code that signs the other app in once, within a short time. Only its hash is
  * stored (in the profile's metadata), and a new code replaces the previous one.
  */
-export async function createDesktopLinkCode(profileId: string): Promise<string> {
+export async function createDesktopLinkCode(profileId: string, purpose: LinkPurpose = 'desktop'): Promise<string> {
   const secret = crypto.randomBytes(32).toString('base64url')
   const { data, error } = await supabaseAdmin.from('profiles').select('metadata').eq('id', profileId).single()
   if (error) throw error
@@ -72,7 +76,7 @@ export async function createDesktopLinkCode(profileId: string): Promise<string> 
     .update({
       metadata: {
         ...metadata,
-        desktopLink: { hash: sha256(secret), expiresAt: new Date(Date.now() + LINK_CODE_TTL_MS).toISOString() },
+        [LINK_KEY[purpose]]: { hash: sha256(secret), expiresAt: new Date(Date.now() + LINK_CODE_TTL_MS[purpose]).toISOString() },
       },
     })
     .eq('id', profileId)
@@ -81,7 +85,7 @@ export async function createDesktopLinkCode(profileId: string): Promise<string> 
 }
 
 /** Checks and uses up a code. Returns the auth user it belongs to, or null. */
-export async function consumeDesktopLinkCode(code: string): Promise<AuthUser | null> {
+export async function consumeDesktopLinkCode(code: string, purpose: LinkPurpose = 'desktop'): Promise<AuthUser | null> {
   const dot = code.indexOf('.')
   if (dot < 1) return null
   const profileId = code.slice(0, dot)
@@ -94,7 +98,8 @@ export async function consumeDesktopLinkCode(code: string): Promise<AuthUser | n
     .eq('id', profileId)
     .maybeSingle()
   const metadata = (profile?.metadata || {}) as Record<string, unknown>
-  const link = metadata.desktopLink as { hash?: string; expiresAt?: string } | undefined
+  const key = LINK_KEY[purpose]
+  const link = metadata[key] as { hash?: string; expiresAt?: string } | undefined
   if (!profile?.auth_user_id || !link?.hash || !link.expiresAt) return null
   if (Date.parse(link.expiresAt) < Date.now()) return null
 
@@ -105,12 +110,12 @@ export async function consumeDesktopLinkCode(code: string): Promise<AuthUser | n
   // Use it up. The update only matches while this hash is still stored, so two
   // requests with the same code cannot both succeed.
   const rest = { ...metadata }
-  delete rest.desktopLink
+  delete rest[key]
   const { data: used } = await supabaseAdmin
     .from('profiles')
     .update({ metadata: rest })
     .eq('id', profileId)
-    .eq('metadata->desktopLink->>hash', link.hash)
+    .eq(`metadata->${key}->>hash`, link.hash)
     .select('id')
   if (!used || used.length === 0) return null
 
