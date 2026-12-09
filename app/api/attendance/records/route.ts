@@ -2,9 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authenticateRequest } from '@/lib/api-auth'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { mapAttendanceRowToClient, todayDateString, type AttendanceRow } from '@/lib/attendance-mappers'
-import { insertAuditLog } from '@/lib/audit-insert'
-import { SettingsService } from '@/lib/settings'
-import { checkInLateness, type LateRuleSettings } from '@/lib/attendance-late'
+import { createDailyCheckIn, cleanTimeZone } from '@/lib/attendance-checkin'
 
 async function resolveTargetProfileId(
   acting: { profileId: string; uid: string; role: string },
@@ -116,79 +114,27 @@ export async function POST(request: NextRequest) {
       timeZone?: string
     }
 
-    const profileId = authResult.user.profileId
-    const date = todayDateString()
+    const result = await createDailyCheckIn({
+      profileId: authResult.user.profileId,
+      timeZone: cleanTimeZone(timeZone),
+      employeeName,
+      department: department || authResult.user.department || null,
+      location: location || null,
+      deviceInfo: deviceInfo || null,
+      source: 'check_in_button',
+    })
 
-    const { data: existing, error: existingError } = await supabaseAdmin
-      .from('attendance_records')
-      .select('id, check_out_time')
-      .eq('employee_id', profileId)
-      .eq('date', date)
-      .maybeSingle()
-    if (existingError) throw existingError
-
-    if (existing) {
+    if (!result.created) {
       return NextResponse.json(
         { error: 'You have already checked in today.' },
         { status: 409 }
       )
     }
 
-    const { data: profile } = await supabaseAdmin
-      .from('profiles')
-      .select('manager_id, first_name, last_name, department')
-      .eq('id', profileId)
-      .maybeSingle()
-
-    const checkInAt = new Date()
-    const now = checkInAt.toISOString()
-    // Late is decided here, once, from the saved working hours in the employee's
-    // time zone; the check-in screen shows the alert from this result
-    let lateness = { late: false, lateMinutes: 0 }
-    try {
-      const settings = await SettingsService.getInstance().getSettings()
-      const attendanceSettings = (settings as unknown as { attendance?: LateRuleSettings }).attendance
-      if (attendanceSettings) lateness = checkInLateness(checkInAt, typeof timeZone === 'string' ? timeZone : undefined, attendanceSettings)
-    } catch (settingsError) {
-      console.warn('Could not read attendance settings; check-in recorded as present:', settingsError)
-    }
-    const { data: created, error: insertError } = await supabaseAdmin
-      .from('attendance_records')
-      .insert({
-        employee_id: profileId,
-        employee_name:
-          employeeName ||
-          `${profile?.first_name || ''} ${profile?.last_name || ''}`.trim() ||
-          authResult.user.profileId,
-        department: department || profile?.department || authResult.user.department || null,
-        manager_id: profile?.manager_id || null,
-        date,
-        status: lateness.late ? 'late' : 'present',
-        check_in_time: now,
-        check_in_location: location || null,
-        check_in_device: deviceInfo || null,
-        idle_time_minutes: 0,
-        active_time_minutes: 0,
-        approval_status: 'pending',
-        flags: [],
-      })
-      .select('*')
-      .single()
-
-    if (insertError) throw insertError
-
-    await insertAuditLog({
-      actor_id: profileId,
-      action: 'attendance.check_in',
-      entity_type: 'attendance',
-      entity_id: created.id,
-      details: { date, late: lateness.late, lateMinutes: lateness.lateMinutes },
-    })
-
     return NextResponse.json({
-      record: mapAttendanceRowToClient(created as AttendanceRow),
-      late: lateness.late,
-      lateMinutes: lateness.lateMinutes,
+      record: mapAttendanceRowToClient(result.row),
+      late: result.lateness.late,
+      lateMinutes: result.lateness.lateMinutes,
     })
   } catch (error) {
     console.error('Attendance check-in error:', error)

@@ -11,6 +11,7 @@ import {
   type StoredWorkSession,
   type WorkSessionAction,
 } from '@/lib/tools/work-session'
+import { createDailyCheckIn, cleanTimeZone } from '@/lib/attendance-checkin'
 
 // The server owns the work session. The desktop app and the web app both read it
 // here and change it only by sending an action, so they cannot drift apart.
@@ -64,6 +65,7 @@ export async function POST(request: NextRequest) {
       action?: string
       source?: string
       idleDurationMs?: number
+      timeZone?: string
       session?: Partial<ToolsWorkSession>
     }
     const source = body.source === 'desktop' ? 'desktop' : 'web'
@@ -122,9 +124,32 @@ export async function POST(request: NextRequest) {
       })
     }
 
+    // The first Start work of the day also checks the person in (same rule and
+    // record as the Check In button). Resuming after a break is not a new start.
+    let attendance: { checkedIn: boolean; late: boolean; lateMinutes: number } | null = null
+    const startedNewSession = changed && input.action === 'start' && !current?.isMonitoring
+    if (startedNewSession) {
+      try {
+        const result = await createDailyCheckIn({
+          profileId: authResult.user.profileId,
+          timeZone: cleanTimeZone(body.timeZone),
+          department: authResult.user.department || null,
+          deviceInfo: { source: source === 'desktop' ? 'desktop_app' : 'web_app' },
+          source: 'start_work',
+        })
+        attendance = result.created
+          ? { checkedIn: true, late: result.lateness.late, lateMinutes: result.lateness.lateMinutes }
+          : { checkedIn: false, late: false, lateMinutes: 0 }
+      } catch (checkInError) {
+        // Starting work must not fail because attendance could not be written
+        console.error('Automatic check-in failed:', checkInError)
+      }
+    }
+
     return NextResponse.json({
       success: true,
       changed,
+      attendance,
       session: withLiveDurations(session, now),
       serverTime: nowIso,
       syncedAt: nowIso,

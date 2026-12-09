@@ -4331,7 +4331,9 @@ class AuctusMonitor {
     try {
       const response = await this.makeAPIRequest('/api/tools/session', {
         method: 'POST',
-        body: { action, source: 'desktop' }
+        // The first start of the day checks the person in; late is judged in this
+        // computer's time zone
+        body: { action, source: 'desktop', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }
       });
       if (this.pendingSessionAction === action) this.pendingSessionAction = null;
       if (response?.serverTime) this.serverClockOffset = Date.parse(response.serverTime) - Date.now();

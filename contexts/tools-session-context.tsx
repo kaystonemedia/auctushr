@@ -177,7 +177,9 @@ export function ToolsSessionProvider({ children }: { children: React.ReactNode }
         const res = await fetch('/api/tools/session', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action, source: 'web' }),
+          // The first Start work of the day checks the person in; late is judged
+          // in their own time zone
+          body: JSON.stringify({ action, source: 'web', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
         })
         if (!res.ok) throw new Error(`Work session ${action} failed`)
         const data = await res.json()
