@@ -95,6 +95,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onMonitoringStatusChanged: (callback) => ipcRenderer.on('monitoring-status-changed', (_event, data) => callback?.(data)),
   onActivityUpdated: (callback) => ipcRenderer.on('activity-updated', (_event, data) => callback?.(data)),
   onScreenshotTaken: (callback) => ipcRenderer.on('screenshot-taken', (_event, data) => callback?.(data)),
+  onSharedSessionStats: (callback) => ipcRenderer.on('shared-session-stats', (_event, data) => callback?.(data)),
   onStatsUpdated: (callback) => ipcRenderer.on('stats-updated', (_event, data) => callback?.(data)),
   onPrivacySettingsUpdated: (callback) => ipcRenderer.on('privacy-settings-updated', (_event, data) => callback?.(data)),
   onWorkingHoursUpdated: (callback) => ipcRenderer.on('working-hours-updated', (_event, data) => callback?.(data)),

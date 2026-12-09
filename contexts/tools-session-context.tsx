@@ -344,10 +344,10 @@ export function ToolsSessionProvider({ children }: { children: React.ReactNode }
     })
   }, [isElectronEnv, electronAPI, fetchServerSession])
 
-  // Desktop and web both follow the server's session, checked every 10 seconds
+  // Desktop and web both follow the server's session, checked every 5 seconds
   // and whenever this tab comes back into view
   useEffect(() => {
-    const interval = setInterval(() => void fetchServerSession(), 10_000)
+    const interval = setInterval(() => void fetchServerSession(), 5_000)
     const onVisible = () => {
       if (document.visibilityState === 'visible') void fetchServerSession()
     }

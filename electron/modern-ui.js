@@ -22,7 +22,6 @@ function updateSessionTime() {
     const hours = Math.floor(elapsed / 3600000);
     const minutes = Math.floor((elapsed % 3600000) / 60000);
     const seconds = Math.floor((elapsed % 60000) / 1000);
-    document.getElementById('sessionTime').textContent = `Session: ${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
   }
 }
 
@@ -86,7 +85,6 @@ function stopMonitoring() {
   pauseBtn.innerHTML = '⏸️ Pause';
   pauseBtn.disabled = true;
   pauseBtn.style.opacity = '0.5';
-  document.getElementById('sessionTime').textContent = '00:00:00';
   
   if (currentInterval) {
     clearInterval(currentInterval);
@@ -125,7 +123,6 @@ function updateStatsFallback() {
 
   const hours = Math.floor(elapsed / 3600000);
   const mins = Math.floor((elapsed % 3600000) / 60000);
-  document.getElementById('activeTime').textContent = `${hours.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}`;
 }
 
 // Reset statistics
@@ -147,8 +144,6 @@ function setPercent(labelId, barId, value) {
 
 function resetStats() {
   setScores(0, 0);
-  document.getElementById('activeTime').textContent = '00:00';
-  document.getElementById('idleTime').textContent = '00:00';
 }
 
 // Show notification
@@ -250,16 +245,12 @@ function updateStatsDisplay(statsData) {
     const hours = Math.floor(statsData.sessionDuration / 3600000);
     const minutes = Math.floor((statsData.sessionDuration % 3600000) / 60000);
     const seconds = Math.floor((statsData.sessionDuration % 60000) / 1000);
-    document.getElementById('sessionTime').textContent = 
-      `Session: ${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
   }
   
   if (statsData.activeTime !== undefined) {
     const hours = Math.floor(statsData.activeTime / 3600000);
     const minutes = Math.floor((statsData.activeTime % 3600000) / 60000);
     const seconds = Math.floor((statsData.activeTime % 60000) / 1000);
-    document.getElementById('activeTime').textContent = 
-      `Active: ${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
     
     // Update active time in performance card
     const activeTimeDisplay = document.getElementById('performanceActiveTime');
@@ -271,8 +262,6 @@ function updateStatsDisplay(statsData) {
   if (statsData.idleTime !== undefined) {
     const minutes = Math.floor(statsData.idleTime / 60000);
     const seconds = Math.floor((statsData.idleTime % 60000) / 1000);
-    document.getElementById('idleTime').textContent = 
-      `Idle: ${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
     
     // Update idle time in performance card
     const idleTimeDisplay = document.getElementById('performanceIdleTime');
@@ -289,8 +278,6 @@ function updateStatsDisplay(statsData) {
 function handleIdleTimeUpdate(idleData) {
   const minutes = Math.floor(idleData.idleTime / 60000);
   const seconds = Math.floor((idleData.idleTime % 60000) / 1000);
-  document.getElementById('idleTime').textContent = 
-    `Idle: ${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
 }
 
 // Handle idle alerts
@@ -418,6 +405,22 @@ if (isElectron && window.electronAPI) {
     }
   });
 
+  // Session, Break and Idle come from the shared session (same numbers as the web app)
+  window.electronAPI.onSharedSessionStats?.((stats) => {
+    const hms = (ms) => {
+      const total = Math.floor((ms || 0) / 1000);
+      const h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), sec = total % 60;
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+    };
+    const ms = (value) => {
+      const total = Math.floor((value || 0) / 1000);
+      return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+    };
+    document.getElementById('sessionTime').textContent = hms(stats.sessionDuration);
+    document.getElementById('activeTime').textContent = ms(stats.breakTime);
+    document.getElementById('idleTime').textContent = ms(stats.idleTime);
+  });
+
   window.electronAPI.onStatsUpdated((statsData) => {
     updateStatsDisplay(statsData);
   });
@@ -466,15 +469,11 @@ function updateRealTimeStats() {
     const hours = Math.floor(sessionDuration / 3600000);
     const minutes = Math.floor((sessionDuration % 3600000) / 60000);
     const seconds = Math.floor((sessionDuration % 60000) / 1000);
-    document.getElementById('sessionTime').textContent = 
-      `Session: ${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
     
     // Update active time (in control card)
     const activeHours = Math.floor(activeTime / 3600000);
     const activeMinutes = Math.floor((activeTime % 3600000) / 60000);
     const activeSeconds = Math.floor((activeTime % 60000) / 1000);
-    document.getElementById('activeTime').textContent = 
-      `Active: ${activeHours.toString().padStart(2, '0')}:${activeMinutes.toString().padStart(2, '0')}:${activeSeconds.toString().padStart(2, '0')}`;
     
     // Update active time in performance card
     const activeTimeDisplay = document.getElementById('performanceActiveTime');
@@ -485,8 +484,6 @@ function updateRealTimeStats() {
     // Update idle time
     const idleMinutes = Math.floor(idleTime / 60000);
     const idleSeconds = Math.floor((idleTime % 60000) / 1000);
-    document.getElementById('idleTime').textContent = 
-      `Idle: ${idleMinutes.toString().padStart(2, '0')}:${idleSeconds.toString().padStart(2, '0')}`;
     
     // Update idle time in performance card
     const idleTimeDisplay = document.getElementById('performanceIdleTime');

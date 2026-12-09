@@ -11,7 +11,7 @@ function method(name: string) {
   assert.ok(start > 0, `missing ${name} in electron/main.js`)
   return mainSrc.slice(start, mainSrc.indexOf('\n  }\n', start) + 4)
 }
-const names = ['canSyncSession', 'localSessionAction', 'pushWorkSession', 'flushSessionAction', 'pollRemoteWorkSession', 'applyServerSession']
+const names = ['canSyncSession', 'localSessionAction', 'pushWorkSession', 'flushSessionAction', 'pollRemoteWorkSession', 'applyServerSession', 'sharedSessionStats']
 
 function makeWorld() {
   let server: StoredWorkSession | null = null
@@ -30,6 +30,7 @@ function makeWorld() {
     pendingSessionAction: string | null = null
     applyingServerSession = false
     online = true
+    getSessionTimes() { return { idleTime: 0 } }
     startMonitoring(opts: { sessionStart?: string } = {}) {
       if (this.isMonitoring) return
       this.isMonitoring = true; this.isPaused = false
@@ -51,7 +52,7 @@ function makeWorld() {
       if (opts?.method === 'POST' && opts.body) {
         server = applyWorkSessionAction(server, opts.body as never, now).session
       }
-      return { session: server ? withLiveDurations(server, now) : null }
+      return { session: server ? withLiveDurations(server, now) : null, serverTime: new Date(now).toISOString() }
     }
   }
   const web = (action: 'start' | 'break' | 'resume' | 'stop') => {
@@ -62,6 +63,7 @@ function makeWorld() {
     web,
     server: () => server!,
     advance: (ms: number) => { now += ms },
+    now: () => now,
     store,
   }
 }
@@ -104,5 +106,19 @@ test('a change made offline is sent first, not undone by the server', async () =
   w.desktop.online = true
   await w.desktop.pollRemoteWorkSession()
   assert.equal(w.server().isMonitoring, false)
+  assert.equal(w.desktop.isMonitoring, false)
+})
+
+test('after a stop in the web app, the desktop shows the final numbers from the server', async () => {
+  const w = makeWorld()
+  w.web('start')
+  await w.desktop.pollRemoteWorkSession()
+  w.advance(11_000)
+  w.web('stop')
+  // The desktop learns about the stop a few seconds later
+  w.advance(9_000)
+  await w.desktop.pollRemoteWorkSession()
+  const stats = w.desktop.sharedSessionStats(w.now())
+  assert.equal(stats.sessionDuration, 11_000, 'same 11 seconds as the web app, not 20')
   assert.equal(w.desktop.isMonitoring, false)
 })

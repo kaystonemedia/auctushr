@@ -278,6 +278,7 @@ class AuctusMonitor {
 
     // Follow the shared work session (the server owns it)
     this.startRemoteSessionPolling();
+    this.startSessionStatsTicker();
 
     this.setupAutoUpdates();
   }
@@ -4333,6 +4334,7 @@ class AuctusMonitor {
         body: { action, source: 'desktop' }
       });
       if (this.pendingSessionAction === action) this.pendingSessionAction = null;
+      if (response?.serverTime) this.serverClockOffset = Date.parse(response.serverTime) - Date.now();
       if (response?.session) this.applyServerSession(response.session);
       return true;
     } catch (error) {
@@ -4372,7 +4374,30 @@ class AuctusMonitor {
 
   startRemoteSessionPolling() {
     if (this.remoteSessionPollInterval) return;
-    this.remoteSessionPollInterval = setInterval(() => this.pollRemoteWorkSession(), 10 * 1000);
+    this.remoteSessionPollInterval = setInterval(() => this.pollRemoteWorkSession(), 5 * 1000);
+  }
+
+  // Session, Break and Idle as the web app shows them: from the server's session,
+  // on the server's clock. Idle while working also counts this app's measurement.
+  sharedSessionStats(now = Date.now()) {
+    const s = this.lastServerSession;
+    if (!s) return { sessionDuration: 0, breakTime: 0, idleTime: 0 };
+    const serverNow = now + (this.serverClockOffset || 0);
+    const sessionDuration = s.isMonitoring && s.sessionStart
+      ? Math.max(0, serverNow - Date.parse(s.sessionStart))
+      : (s.sessionDurationMs || 0);
+    const breakTime = (s.breakDurationMs || 0) +
+      (s.isMonitoring && s.isOnBreak && s.breakStart ? Math.max(0, serverNow - Date.parse(s.breakStart)) : 0);
+    const localIdle = s.isMonitoring && (this.isMonitoring || this.isPaused) ? this.getSessionTimes(now).idleTime : 0;
+    const idleTime = Math.max(s.idleDurationMs || 0, localIdle);
+    return { sessionDuration, breakTime, idleTime };
+  }
+
+  startSessionStatsTicker() {
+    if (this.sessionStatsInterval) return;
+    this.sessionStatsInterval = setInterval(() => {
+      this.safeSendToMainWindow('shared-session-stats', this.sharedSessionStats());
+    }, 1000);
   }
 
   async pollRemoteWorkSession() {
@@ -4388,6 +4413,7 @@ class AuctusMonitor {
       return;
     }
     if (this.pendingSessionAction) return;
+    if (response?.serverTime) this.serverClockOffset = Date.parse(response.serverTime) - Date.now();
     // From here the working-hours auto-start knows what happened today
     this.sessionPollDone = true;
 
