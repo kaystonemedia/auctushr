@@ -1062,11 +1062,9 @@ class AuctusMonitor {
       
       // Determine which icon to use
       let usableIconPath = null;
-      if (iconPath && fs.existsSync(iconPath)) {
-        const stats = fs.statSync(iconPath);
-        if (stats.size >= 1024) {
-          usableIconPath = iconPath;
-        }
+      // Skip files that are not real images (public/electron/icon.png is a text placeholder)
+      if (iconPath && !require('electron').nativeImage.createFromPath(iconPath).isEmpty()) {
+        usableIconPath = iconPath;
       }
       
       if (!usableIconPath && fs.existsSync(fallbackIconPath)) {
