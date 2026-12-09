@@ -81,7 +81,9 @@ export function SignInForm() {
         return
       }
 
-      const callbackUrl = `/api/auth/electron-callback?state=${encodeURIComponent(state || '')}`
+      // Pass the desktop app's local return address on: by the time this runs the
+      // page address may have changed, so the server cannot rely on the referrer
+      const callbackUrl = `/api/auth/electron-callback?state=${encodeURIComponent(state || '')}&callback=${encodeURIComponent(callback)}`
       try {
         // Renews the login cookie if needed; the callback reads the cookie, never a
         // token in the URL

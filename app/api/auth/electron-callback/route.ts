@@ -72,9 +72,15 @@ export async function GET(request: NextRequest) {
     const referer = request.headers.get('referer') || '';
     const callbackParam = searchParams.get('callback') || '';
     
-    const isHttpCallback = referer.includes('callback=http%3A%2F%2Flocalhost') || 
-                          referer.includes('callback=http://localhost') ||
-                          callbackParam.includes('localhost:8765');
+    // The desktop app's own callback server on this computer, on whatever port it
+    // got. Anything else is refused, so the login can never be sent to another site.
+    const localCallback = /^http:\/\/(localhost|127\.0\.0\.1):(\d{2,5})\/oauth\/callback$/.exec(callbackParam)
+    const isHttpCallback = Boolean(localCallback) ||
+                          referer.includes('callback=http%3A%2F%2Flocalhost') ||
+                          referer.includes('callback=http://localhost');
+    const callbackBase = localCallback
+      ? `http://${localCallback[1]}:${localCallback[2]}/oauth/callback`
+      : 'http://localhost:8765/oauth/callback';
     
     
     if (isHttpCallback) {
@@ -87,7 +93,7 @@ export async function GET(request: NextRequest) {
       const refreshParam = desktopSession?.refresh_token
         ? `&refresh=${encodeURIComponent(desktopSession.refresh_token)}`
         : ''
-      const callbackUrl = `http://localhost:8765/oauth/callback?success=true&token=${encodeURIComponent(desktopToken)}${refreshParam}&user=${encodedUser}&state=${encodeURIComponent(state || '')}`
+      const callbackUrl = `${callbackBase}?success=true&token=${encodeURIComponent(desktopToken)}${refreshParam}&user=${encodedUser}&state=${encodeURIComponent(state || '')}`
       return NextResponse.redirect(callbackUrl)
     } else {
       // Old protocol callback method

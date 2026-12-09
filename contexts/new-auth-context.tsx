@@ -52,6 +52,13 @@ interface AuthContextType {
   requiresPasswordChange: boolean
 }
 
+// Sign-in page opened by the desktop app (electron=true with its local callback)
+function isDesktopSignIn() {
+  if (typeof window === 'undefined') return false
+  const params = new URLSearchParams(window.location.search)
+  return window.location.pathname === '/auth/sign-in' && params.get('electron') === 'true' && Boolean(params.get('callback'))
+}
+
 export const NewAuthContext = createContext<AuthContextType>({
   user: null,
   firebaseUser: null,
@@ -122,6 +129,9 @@ export function NewAuthProvider({ children }: { children: React.ReactNode }) {
       return
     }
     if (pathname?.startsWith('/auth/') && user && pathname !== '/auth/change-password') {
+      // A desktop app sign-in finishes on the sign-in page (it hands the login back
+      // to the app); going to the dashboard first broke that hand-off
+      if (isDesktopSignIn()) return
       router.push('/dashboard')
       return
     }
@@ -184,7 +194,7 @@ export function NewAuthProvider({ children }: { children: React.ReactNode }) {
 
       if (currentUser.requiresPasswordChange && !isPasswordSetup) {
         router.push('/auth/change-password')
-      } else {
+      } else if (!isDesktopSignIn()) {
         router.push('/dashboard')
       }
     } catch (loginError) {

@@ -2734,14 +2734,15 @@ class AuctusMonitor {
     const baseUrl = this.productionServerUrl || this.serverUrl || DEFAULT_PROD_URL;
     let url = baseUrl;
     
-    if (this.authUser) {
-      url += '/dashboard';
-      console.log('Opening web app for authenticated user:', this.authUser.email, '→', url);
-    } else {
-      url += '/auth/sign-in';
-      console.log('Opening web app login page - user not authenticated →', url);
+    if (!this.authUser) {
+      // Signed out: start the desktop sign-in itself. Opening the plain sign-in
+      // page signed in the browser only, never this app.
+      this.openWebAppForAuth();
+      return;
     }
-    
+
+    url += '/dashboard';
+    console.log('Opening web app for authenticated user:', this.authUser.email, '→', url);
     shell.openExternal(url);
   }
 
@@ -3893,6 +3894,14 @@ class AuctusMonitor {
     const { shell } = require('electron');
     
     try {
+      // A sign-in is already waiting: reopen its page. Starting a new one replaced
+      // the one-time state, so every earlier tab's hand-off was refused.
+      if (this.oauthState && Date.now() < this.oauthStateExpiresAt && this.oauthServer && this.oauthAuthUrl) {
+        console.log('Sign-in already in progress; reopening its page');
+        shell.openExternal(this.oauthAuthUrl);
+        return;
+      }
+
       // Start local OAuth callback server, only for this sign-in attempt
       this.stopOAuthServer();
       await this.startOAuthServer();
@@ -3912,6 +3921,7 @@ class AuctusMonitor {
       const callbackUrl = `http://localhost:${this.oauthPort}/oauth/callback`;
       const baseUrl = this.productionServerUrl || this.serverUrl || DEFAULT_PROD_URL;
       const authUrl = `${baseUrl}/auth/sign-in?electron=true&callback=${encodeURIComponent(callbackUrl)}&state=${state}`;
+      this.oauthAuthUrl = authUrl;
       
       console.log('Opening web app for authentication:', authUrl);
       console.log('OAuth callback will be received at:', callbackUrl);
