@@ -1,6 +1,6 @@
 {
   "name": "auctushr",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Main process for the AuctusHR desktop app",
   "main": "main.js",
   "private": true,

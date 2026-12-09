@@ -86,14 +86,12 @@ export function ToolsSessionProvider({ children }: { children: React.ReactNode }
   const [activity, setActivity] = useState<ToolsActivityStats>(defaultActivity)
   const breakStartRef = useRef<Date | null>(null)
   const sessionStartRef = useRef<Date | null>(null)
-  const syncTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const workSessionRef = useRef(workSession)
   const clientSessionsRef = useRef(clientSessions)
-  const syncInFlightRef = useRef(false)
-  // Desktop app session sync: true while this page mirrors a session the desktop app owns
-  const followingDesktopRef = useRef(false)
-  const lastSeenRemoteSessionRef = useRef<string | null>(null)
-  const lastOwnSyncAtRef = useRef<string | null>(null)
+  // Server clock minus this device's clock, so timers count from the server's start time
+  const clockOffsetRef = useRef(0)
+  // Bumped on every local action; a poll that started before it is ignored
+  const actionSeqRef = useRef(0)
 
   workSessionRef.current = workSession
   clientSessionsRef.current = clientSessions
@@ -147,6 +145,55 @@ export function ToolsSessionProvider({ children }: { children: React.ReactNode }
     }
   }, [])
 
+  // The server owns the work session (lib/tools/work-session.ts). The desktop app
+  // and this page both show what it returns and change it only by sending actions.
+  const applyServerSession = useCallback((remote: ToolsWorkSession | null, serverTime?: string) => {
+    if (serverTime) clockOffsetRef.current = new Date(serverTime).getTime() - Date.now()
+    const session = remote || defaultWorkSession
+    sessionStartRef.current = session.isMonitoring && session.sessionStart ? new Date(session.sessionStart) : null
+    breakStartRef.current = session.isOnBreak && session.breakStart ? new Date(session.breakStart) : null
+    workSessionRef.current = session
+    setWorkSession(session)
+  }, [])
+
+  const fetchServerSession = useCallback(async () => {
+    const seq = actionSeqRef.current
+    try {
+      const res = await fetch('/api/tools/session')
+      if (!res.ok) return
+      const data = await res.json()
+      // A start, break or stop clicked while this request was out wins
+      if (seq !== actionSeqRef.current) return
+      applyServerSession(data.session || null, data.serverTime)
+    } catch (error) {
+      console.error('Work session poll failed:', error)
+    }
+  }, [applyServerSession])
+
+  const sendSessionAction = useCallback(
+    async (action: 'start' | 'break' | 'resume' | 'stop') => {
+      const seq = ++actionSeqRef.current
+      try {
+        const res = await fetch('/api/tools/session', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action, source: 'web' }),
+        })
+        if (!res.ok) throw new Error(`Work session ${action} failed`)
+        const data = await res.json()
+        if (seq === actionSeqRef.current) applyServerSession(data.session || null, data.serverTime)
+      } catch (error) {
+        console.error('Work session action failed:', error)
+        // Show the server's session again instead of a change it never got
+        if (seq === actionSeqRef.current) {
+          actionSeqRef.current++
+          void fetchServerSession()
+        }
+      }
+    },
+    [applyServerSession, fetchServerSession]
+  )
+
   const loadRemote = useCallback(async () => {
     try {
       const [policyRes, sessionRes, clientRes, summaryRes] = await Promise.all([
@@ -171,15 +218,7 @@ export function ToolsSessionProvider({ children }: { children: React.ReactNode }
 
       if (sessionRes.ok) {
         const data = await sessionRes.json()
-        if (data.session) {
-          setWorkSession(data.session)
-          sessionStartRef.current = data.session.sessionStart
-            ? new Date(data.session.sessionStart)
-            : null
-          breakStartRef.current = data.session.breakStart
-            ? new Date(data.session.breakStart)
-            : null
-        }
+        applyServerSession(data.session || null, data.serverTime)
       }
 
       if (clientRes.ok) {
@@ -197,49 +236,21 @@ export function ToolsSessionProvider({ children }: { children: React.ReactNode }
     } catch (error) {
       console.error('Failed to load tools remote state:', error)
     }
-  }, [])
+  }, [applyServerSession])
 
-  const syncToServer = useCallback(async () => {
-    // While showing a session owned by the desktop app, let the desktop app write it
-    if (followingDesktopRef.current) return
-    if (syncInFlightRef.current) return
-    syncInFlightRef.current = true
+  // Client work sessions are this page's own list; the work session is not sent from here
+  const syncClientSessions = useCallback(async (sessions: ClientWorkSession[]) => {
     try {
-      const session = workSessionRef.current
-      const sessions = clientSessionsRef.current
-      const sessionPayload: ToolsWorkSession = {
-        ...session,
-        updatedAt: new Date().toISOString(),
-        source: 'web',
-      }
-
-      const [sessionRes, clientRes] = await Promise.all([
-        fetch('/api/tools/session', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ session: sessionPayload }),
-        }),
-        fetch('/api/tools/client-sessions', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sessions }),
-        }),
-      ])
-
-      if (!sessionRes.ok || !clientRes.ok) {
-        throw new Error('Background sync failed')
-      }
-
-      const sessionData = await sessionRes.json().catch(() => null)
-      if (sessionData?.syncedAt) lastOwnSyncAtRef.current = sessionData.syncedAt
-
-      persistLocal(sessionPayload, sessions)
+      const res = await fetch('/api/tools/client-sessions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessions }),
+      })
+      if (!res.ok) throw new Error('Client sessions sync failed')
     } catch (error) {
-      console.error('Tools background sync failed:', error)
-    } finally {
-      syncInFlightRef.current = false
+      console.error('Client sessions sync failed:', error)
     }
-  }, [persistLocal])
+  }, [])
 
   const refreshSummary = useCallback(async () => {
     try {
@@ -258,6 +269,7 @@ export function ToolsSessionProvider({ children }: { children: React.ReactNode }
     try {
       const sessionRaw = window.localStorage.getItem(TOOLS_WORK_SESSION_STORAGE_KEY)
       const clientRaw = window.localStorage.getItem(TOOLS_CLIENT_SESSIONS_STORAGE_KEY)
+      // Shown until the server answers; the server's session always replaces it
       if (sessionRaw) setWorkSession(JSON.parse(sessionRaw) as ToolsWorkSession)
       if (clientRaw) setClientSessions(JSON.parse(clientRaw) as ClientWorkSession[])
     } catch (error) {
@@ -285,14 +297,11 @@ export function ToolsSessionProvider({ children }: { children: React.ReactNode }
       try {
         const status = await electronAPI.getMonitoringStatus?.()
         if (!status) return
+        // Working, break and start time come from the server; the app adds idle time
         setWorkSession((prev) => ({
           ...prev,
-          isMonitoring: Boolean(status.isMonitoring),
-          sessionStart: status.sessionStart || prev.sessionStart,
-          sessionDurationMs: status.sessionDuration || prev.sessionDurationMs,
           idleDurationMs: status.idleTime || prev.idleDurationMs,
         }))
-        if (status.sessionStart) sessionStartRef.current = new Date(status.sessionStart)
       } catch (error) {
         console.error('Electron status load failed:', error)
       }
@@ -311,7 +320,6 @@ export function ToolsSessionProvider({ children }: { children: React.ReactNode }
       const activeMs = data.activeTime || Math.max(0, sessionDuration - idleMs)
       setWorkSession((prev) => ({
         ...prev,
-        sessionDurationMs: sessionDuration,
         idleDurationMs: idleMs,
       }))
       setActivity((prev) => ({
@@ -326,77 +334,36 @@ export function ToolsSessionProvider({ children }: { children: React.ReactNode }
     }
 
     loadElectron()
-    electronAPI.onMonitoringStatusChanged?.((data: { isMonitoring?: boolean; startTime?: string }) => {
-      setWorkSession((prev) => ({
-        ...prev,
-        isMonitoring: Boolean(data.isMonitoring),
-        sessionStart: data.startTime || prev.sessionStart,
-      }))
-      if (data.startTime) sessionStartRef.current = new Date(data.startTime)
+    // The desktop app just changed the session; show the server's version now
+    electronAPI.onMonitoringStatusChanged?.(() => {
+      void fetchServerSession()
     })
     electronAPI.onStatsUpdated?.(onStats)
     electronAPI.onTaskStatsUpdated?.((data: ToolsTaskStats) => {
       if (data) setTaskStats(data)
     })
-  }, [isElectronEnv, electronAPI])
+  }, [isElectronEnv, electronAPI, fetchServerSession])
 
-  // In a normal browser, mirror the session the desktop monitoring app saves to
-  // /api/tools/session (source: 'desktop'), so both apps show the same session.
+  // Desktop and web both follow the server's session, checked every 10 seconds
+  // and whenever this tab comes back into view
   useEffect(() => {
-    if (isElectronEnv) return
-    let cancelled = false
-
-    const pollDesktopSession = async () => {
-      try {
-        const res = await fetch('/api/tools/session')
-        if (!res.ok || cancelled) return
-        const data = await res.json()
-        const remote = data.session as ToolsWorkSession | null
-        if (!remote?.updatedAt || remote.source !== 'desktop') return
-
-        // The desktop app saves every 20s; older than 90s means it closed or stopped
-        // syncing without saying so
-        const serverNow = data.serverTime ? new Date(data.serverTime).getTime() : Date.now()
-        const isFresh = serverNow - new Date(remote.updatedAt).getTime() <= 90_000
-
-        const isNew =
-          remote.updatedAt !== lastSeenRemoteSessionRef.current &&
-          !(lastOwnSyncAtRef.current && remote.updatedAt <= lastOwnSyncAtRef.current)
-        // Keep checking a mirrored session even without new saves, so it ends once stale
-        if (!isNew && !(followingDesktopRef.current && !isFresh)) return
-        lastSeenRemoteSessionRef.current = remote.updatedAt
-
-        if (remote.isMonitoring && isFresh) {
-          followingDesktopRef.current = true
-          sessionStartRef.current = remote.sessionStart ? new Date(remote.sessionStart) : null
-          breakStartRef.current = remote.breakStart ? new Date(remote.breakStart) : null
-          setWorkSession(remote)
-          void refreshSummary()
-        } else if (followingDesktopRef.current || workSessionRef.current.isMonitoring) {
-          followingDesktopRef.current = false
-          sessionStartRef.current = null
-          breakStartRef.current = null
-          setWorkSession({ ...remote, isMonitoring: false, isOnBreak: false, breakStart: null })
-          void refreshSummary()
-        }
-      } catch (error) {
-        console.error('Desktop session poll failed:', error)
-      }
+    const interval = setInterval(() => void fetchServerSession(), 10_000)
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void fetchServerSession()
     }
-
-    void pollDesktopSession()
-    const interval = setInterval(pollDesktopSession, 10_000)
+    document.addEventListener('visibilitychange', onVisible)
     return () => {
-      cancelled = true
       clearInterval(interval)
+      document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [isElectronEnv, refreshSummary])
+  }, [fetchServerSession])
 
   useEffect(() => {
     const tick = setInterval(() => {
       setWorkSession((prev) => {
         if (!prev.isMonitoring || !sessionStartRef.current) return prev
-        const sessionDurationMs = Date.now() - sessionStartRef.current.getTime()
+        const serverNow = Date.now() + clockOffsetRef.current
+        const sessionDurationMs = Math.max(0, serverNow - sessionStartRef.current.getTime())
         let next = { ...prev, sessionDurationMs }
         if (prev.isOnBreak) {
           next = { ...next, idleDurationMs: prev.idleDurationMs + 1000 }
@@ -407,66 +374,14 @@ export function ToolsSessionProvider({ children }: { children: React.ReactNode }
     return () => clearInterval(tick)
   }, [])
 
-  const sessionSyncKey = useMemo(
-    () =>
-      JSON.stringify({
-        isMonitoring: workSession.isMonitoring,
-        isOnBreak: workSession.isOnBreak,
-        breakStart: workSession.breakStart,
-        sessionStart: workSession.sessionStart,
-        breakDurationMs: workSession.breakDurationMs,
-        clients: clientSessions.map((s) => `${s.id}:${s.status}:${s.endTime ?? ''}`),
-      }),
-    [
-      workSession.isMonitoring,
-      workSession.isOnBreak,
-      workSession.breakStart,
-      workSession.sessionStart,
-      workSession.breakDurationMs,
-      clientSessions,
-    ]
-  )
-
   useEffect(() => {
-    if (!workSession.isMonitoring) {
-      if (syncTimerRef.current) clearInterval(syncTimerRef.current)
-      return
-    }
+    if (!workSession.isMonitoring) return
+    const interval = setInterval(() => void refreshSummary(), 30_000)
+    return () => clearInterval(interval)
+  }, [workSession.isMonitoring, refreshSummary])
 
-    const debounced = setTimeout(() => {
-      void syncToServer()
-    }, 2000)
-
-    syncTimerRef.current = setInterval(() => {
-      void syncToServer()
-      void refreshSummary()
-    }, 20_000)
-
-    return () => {
-      clearTimeout(debounced)
-      if (syncTimerRef.current) clearInterval(syncTimerRef.current)
-    }
-  }, [workSession.isMonitoring, sessionSyncKey, syncToServer, refreshSummary])
-
-  useEffect(() => {
-    const flush = () => {
-      if (workSessionRef.current.isMonitoring) {
-        void syncToServer()
-      }
-    }
-    const onVisibility = () => {
-      if (document.visibilityState === 'hidden') flush()
-    }
-    window.addEventListener('visibilitychange', onVisibility)
-    window.addEventListener('beforeunload', flush)
-    return () => {
-      window.removeEventListener('visibilitychange', onVisibility)
-      window.removeEventListener('beforeunload', flush)
-    }
-  }, [syncToServer])
-
+  // Each button shows its result at once, then the server's answer replaces it
   const startWork = useCallback(() => {
-    followingDesktopRef.current = false
     if (isElectronEnv && electronAPI) {
       try {
         electronAPI.startMonitoring?.()
@@ -474,81 +389,44 @@ export function ToolsSessionProvider({ children }: { children: React.ReactNode }
         console.error('Electron start failed:', error)
       }
     }
-    const now = new Date().toISOString()
-    sessionStartRef.current = new Date(now)
-    breakStartRef.current = null
-    setWorkSession({
-      isMonitoring: true,
-      isOnBreak: false,
-      sessionStart: now,
-      breakStart: null,
-      breakDurationMs: 0,
-      idleDurationMs: 0,
-      sessionDurationMs: 0,
-      updatedAt: now,
-    })
-    window.setTimeout(() => void syncToServer(), 500)
-  }, [isElectronEnv, electronAPI, syncToServer])
+    if (!workSessionRef.current.isMonitoring) {
+      const now = new Date(Date.now() + clockOffsetRef.current).toISOString()
+      applyServerSession({
+        ...defaultWorkSession,
+        isMonitoring: true,
+        sessionStart: now,
+        updatedAt: now,
+      })
+    }
+    void sendSessionAction('start')
+  }, [isElectronEnv, electronAPI, applyServerSession, sendSessionAction])
 
   const stopWork = useCallback(() => {
-    followingDesktopRef.current = false
     if (isElectronEnv && electronAPI) {
       try {
-        electronAPI.pauseMonitoring?.()
+        electronAPI.stopMonitoring?.()
       } catch (error) {
         console.error('Electron stop failed:', error)
       }
     }
-    const flushSession = (prev: ToolsWorkSession): ToolsWorkSession => {
-      const added =
-        prev.isOnBreak && breakStartRef.current
-          ? Date.now() - breakStartRef.current.getTime()
-          : 0
-      return {
-        ...prev,
-        breakDurationMs: prev.breakDurationMs + added,
-        isMonitoring: false,
-        isOnBreak: false,
-        breakStart: null,
-        updatedAt: new Date().toISOString(),
-      }
-    }
-    setWorkSession((prev) => {
-      const next = flushSession(prev)
-      workSessionRef.current = next
-      return next
-    })
-    breakStartRef.current = null
-    sessionStartRef.current = null
-    void syncToServer()
+    const prev = workSessionRef.current
+    applyServerSession({ ...prev, isMonitoring: false, isOnBreak: false, breakStart: null })
+    void sendSessionAction('stop')
     void refreshSummary()
-  }, [isElectronEnv, electronAPI, workSession.isOnBreak, syncToServer, refreshSummary])
+  }, [isElectronEnv, electronAPI, applyServerSession, sendSessionAction, refreshSummary])
 
   const toggleBreak = useCallback(() => {
-    if (!workSession.isMonitoring) return
-    followingDesktopRef.current = false
-    if (workSession.isOnBreak) {
-      const added = breakStartRef.current ? Date.now() - breakStartRef.current.getTime() : 0
-      breakStartRef.current = null
-      setWorkSession((prev) => ({
-        ...prev,
-        isOnBreak: false,
-        breakStart: null,
-        breakDurationMs: prev.breakDurationMs + added,
-        updatedAt: new Date().toISOString(),
-      }))
-      void syncToServer()
+    const prev = workSessionRef.current
+    if (!prev.isMonitoring) return
+    if (prev.isOnBreak) {
+      applyServerSession({ ...prev, isOnBreak: false, breakStart: null })
+      void sendSessionAction('resume')
       return
     }
-    const now = new Date()
-    breakStartRef.current = now
-    setWorkSession((prev) => ({
-      ...prev,
-      isOnBreak: true,
-      breakStart: now.toISOString(),
-      updatedAt: now.toISOString(),
-    }))
-  }, [workSession.isMonitoring, workSession.isOnBreak, syncToServer])
+    const now = new Date(Date.now() + clockOffsetRef.current).toISOString()
+    applyServerSession({ ...prev, isOnBreak: true, breakStart: now })
+    void sendSessionAction('break')
+  }, [applyServerSession, sendSessionAction])
 
   const startClientSession = useCallback(
     (input: {
@@ -574,10 +452,10 @@ export function ToolsSessionProvider({ children }: { children: React.ReactNode }
       const next = [session, ...clientSessions]
       setClientSessions(next)
       persistLocal(workSession, next)
-      void syncToServer()
+      void syncClientSessions(next)
       return true
     },
-    [activeClientSession, clientSessions, persistLocal, workSession, syncToServer]
+    [activeClientSession, clientSessions, persistLocal, workSession, syncClientSessions]
   )
 
   const endClientSession = useCallback(() => {
@@ -599,9 +477,9 @@ export function ToolsSessionProvider({ children }: { children: React.ReactNode }
     )
     setClientSessions(next)
     persistLocal(workSession, next)
-    void syncToServer()
+    void syncClientSessions(next)
     void refreshSummary()
-  }, [activeClientSession, clientSessions, persistLocal, workSession, syncToServer, refreshSummary])
+  }, [activeClientSession, clientSessions, persistLocal, workSession, syncClientSessions, refreshSummary])
 
   useEffect(() => {
     persistLocal(workSession, clientSessions)

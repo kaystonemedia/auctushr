@@ -168,6 +168,8 @@ class AuctusMonitor {
     this.sessionPushInterval = null;
     this.remoteSessionPollInterval = null;
     this.lastSessionChangeAt = Date.now();
+    this.pendingSessionAction = null;
+    this.applyingServerSession = false;
     this.maxIdleTime = 10 * 60 * 1000; // 10 minutes in milliseconds (overridden by settings)
     this.breakReminderMs = 4 * 60 * 60 * 1000; // default: 4 hours (half of 8h)
     this.lastBreakAlertTime = 0;
@@ -274,7 +276,7 @@ class AuctusMonitor {
     // Keep the login valid past the 1-hour access token lifetime
     this.startAuthRenewal();
 
-    // Follow work sessions started or stopped from the web app
+    // Follow the shared work session (the server owns it)
     this.startRemoteSessionPolling();
 
     this.setupAutoUpdates();
@@ -1743,8 +1745,12 @@ class AuctusMonitor {
       const isWorkingHours = currentTime >= this.workingHours.start && 
                             currentTime <= this.workingHours.end;
       
-      // Auto-start monitoring if within working hours and not already monitoring
-      if (isWorkingDay && isWorkingHours && !this.isMonitoring && this.userData) {
+      // Auto-start once a day, within working hours. Not during a break, and not
+      // after someone started, paused or stopped the shared session today (in
+      // either app); otherwise a stop or break in the web app was undone a minute later.
+      const lastChange = this.lastServerSession?.lastTransitionAt;
+      const decidedToday = Boolean(lastChange) && new Date(lastChange).toDateString() === now.toDateString();
+      if (isWorkingDay && isWorkingHours && !this.isMonitoring && !this.isPaused && this.sessionPollDone && !decidedToday && this.userData) {
         console.log('Auto-starting monitoring - within working hours');
         this.startMonitoring();
         this.showTrayNotification('Monitoring auto-started - work hours detected');
@@ -1768,8 +1774,9 @@ class AuctusMonitor {
         this.updateWorkStatus('weekend');
       }
       
-      // Schedule next check in 1 minute
-      setTimeout(() => this.checkWorkingHours(), 60 * 1000);
+      // Schedule next check in 1 minute (one timer, however often this is called)
+      if (this.workingHoursTimer) clearTimeout(this.workingHoursTimer);
+      this.workingHoursTimer = setTimeout(() => this.checkWorkingHours(), 60 * 1000);
       
     } catch (error) {
       console.error('Working hours check error:', error);
@@ -4224,46 +4231,63 @@ class AuctusMonitor {
     this.lastNotificationId = null;
   }
 
-  // ---- Work session sync with the web app (/api/tools/session) ----
-  // The desktop app saves its session in the same shape the web app's Tools page uses
-  // (ToolsWorkSession in types/tools.ts), tagged source: 'desktop'. It also follows
-  // sessions started, paused or stopped in the web app (source: 'web').
+  // ---- Work session sync (/api/tools/session) ----
+  // The server owns the work session (lib/tools/work-session.ts). This app sends
+  // an action when the user starts, pauses or stops here, and otherwise always
+  // follows what the server says, so it shows the same session as the web app.
 
   markSessionChanged() {
     this.lastSessionChangeAt = Date.now();
   }
 
-  buildWorkSession() {
-    const now = Date.now();
-    const { sessionStart, sessionDuration: sessionDurationMs, idleTime: idleDurationMs } = this.getSessionTimes(now);
-    const hasSession = Boolean(sessionStart);
-
-    return {
-      isMonitoring: hasSession,
-      isOnBreak: hasSession && this.isPaused,
-      sessionStart: hasSession ? sessionStart : null,
-      breakStart: hasSession && this.isPaused ? this.pausedAt : null,
-      breakDurationMs: 0,
-      idleDurationMs,
-      sessionDurationMs,
-      updatedAt: new Date(now).toISOString(),
-      source: 'desktop'
-    };
+  canSyncSession() {
+    const token = this.authToken || this.userData?.token;
+    return Boolean(token) && !store.get('offlineMode') && !this.userData?.offline;
   }
 
-  async pushWorkSession() {
-    const token = this.authToken || this.userData?.token;
-    if (!token || store.get('offlineMode') || this.userData?.offline) return;
+  localSessionAction() {
+    if (this.isMonitoring) return 'start';
+    if (this.isPaused) return 'break';
+    return 'stop';
+  }
 
+  // Called after a local start, pause or stop
+  async pushWorkSession() {
+    // A change made to follow the server must not be sent back as a new action
+    if (this.applyingServerSession) return;
+    this.pendingSessionAction = this.localSessionAction();
+    await this.flushSessionAction();
+  }
+
+  // Sends the latest local action. Kept until the server has it, so a change
+  // made while offline is not undone by the next poll.
+  async flushSessionAction() {
+    const action = this.pendingSessionAction;
+    if (!action) return true;
+    if (!this.canSyncSession()) return false;
     try {
       const response = await this.makeAPIRequest('/api/tools/session', {
         method: 'POST',
-        body: { session: this.buildWorkSession() }
+        body: { action, source: 'desktop' }
       });
-      // Server timestamp of our own write, so the poll doesn't treat it as a web change
-      if (response?.syncedAt) this.lastOwnSessionSyncAt = response.syncedAt;
+      if (this.pendingSessionAction === action) this.pendingSessionAction = null;
+      if (response?.session) this.applyServerSession(response.session);
+      return true;
     } catch (error) {
-      console.log('Work session sync failed:', error.message);
+      console.log('Work session action failed, will retry:', error.message);
+      return false;
+    }
+  }
+
+  async sendSessionHeartbeat() {
+    if (!this.isMonitoring || !this.canSyncSession() || this.pendingSessionAction) return;
+    try {
+      await this.makeAPIRequest('/api/tools/session', {
+        method: 'POST',
+        body: { action: 'heartbeat', source: 'desktop', idleDurationMs: this.getSessionTimes(Date.now()).idleTime }
+      });
+    } catch (error) {
+      console.log('Work session heartbeat failed:', error.message);
     }
   }
 
@@ -4271,12 +4295,8 @@ class AuctusMonitor {
     this.markSessionChanged();
     this.pushWorkSession();
     if (this.sessionPushInterval) clearInterval(this.sessionPushInterval);
-    // Same cadence as the web app's own session sync. Check for a newer web change
-    // (stop, break) first, so the periodic save never overwrites it.
-    this.sessionPushInterval = setInterval(async () => {
-      await this.pollRemoteWorkSession();
-      if (this.isMonitoring || this.isPaused) this.pushWorkSession();
-    }, 20 * 1000);
+    // Idle time is measured here, so the server learns it from these heartbeats
+    this.sessionPushInterval = setInterval(() => this.sendSessionHeartbeat(), 30 * 1000);
   }
 
   stopSessionPush() {
@@ -4290,12 +4310,13 @@ class AuctusMonitor {
 
   startRemoteSessionPolling() {
     if (this.remoteSessionPollInterval) return;
-    this.remoteSessionPollInterval = setInterval(() => this.pollRemoteWorkSession(), 15 * 1000);
+    this.remoteSessionPollInterval = setInterval(() => this.pollRemoteWorkSession(), 10 * 1000);
   }
 
   async pollRemoteWorkSession() {
-    const token = this.authToken || this.userData?.token;
-    if (!token || store.get('offlineMode') || this.userData?.offline) return;
+    if (!this.canSyncSession()) return;
+    // Our own unsent change goes first; otherwise the server would undo it
+    if (this.pendingSessionAction && !(await this.flushSessionAction())) return;
 
     let response;
     try {
@@ -4304,32 +4325,52 @@ class AuctusMonitor {
       console.log('Work session poll failed:', error.message);
       return;
     }
+    if (this.pendingSessionAction) return;
+    // From here the working-hours auto-start knows what happened today
+    this.sessionPollDone = true;
 
-    const remote = response?.session;
-    if (!remote || !remote.updatedAt || remote.source === 'desktop') return;
+    if (response?.session) {
+      this.applyServerSession(response.session);
+    } else if (this.isMonitoring || this.isPaused) {
+      // Nothing on the server yet: this app's session becomes the shared one
+      this.pendingSessionAction = this.localSessionAction();
+      await this.flushSessionAction();
+    }
+  }
 
-    // First poll after launch only records the current state, so an old
-    // session left in the database doesn't start monitoring by itself
-    const isFirstPoll = this.lastSeenRemoteSessionAt === undefined;
-    const isNew = remote.updatedAt !== this.lastSeenRemoteSessionAt;
-    this.lastSeenRemoteSessionAt = remote.updatedAt;
-    if (isFirstPoll || !isNew) return;
-    if (this.lastOwnSessionSyncAt && remote.updatedAt <= this.lastOwnSessionSyncAt) return;
+  // Makes this app match the server: working, on a break, or stopped
+  applyServerSession(remote) {
+    if (!remote) return;
+    this.lastServerSession = remote;
+    this.applyingServerSession = true;
+    try {
+      const working = remote.isMonitoring && !remote.isOnBreak;
+      const onBreak = remote.isMonitoring && remote.isOnBreak;
 
-    // Ignore web sessions that stopped syncing (for example, a closed browser tab)
-    const serverNow = response.serverTime ? new Date(response.serverTime).getTime() : Date.now();
-    if (serverNow - new Date(remote.updatedAt).getTime() > 90 * 1000) return;
+      if (working) {
+        if (!this.isMonitoring) {
+          console.log('Following the shared session: working');
+          this.startMonitoring({ sessionStart: remote.sessionStart || undefined });
+        }
+      } else if (onBreak) {
+        if (!this.isMonitoring && !this.isPaused) {
+          this.startMonitoring({ sessionStart: remote.sessionStart || undefined });
+        }
+        if (this.isMonitoring) {
+          console.log('Following the shared session: on a break');
+          this.pauseMonitoring();
+        }
+      } else if (this.isMonitoring || this.isPaused) {
+        console.log('Following the shared session: stopped');
+        this.stopMonitoring();
+      }
 
-    const hasSession = this.isMonitoring || this.isPaused;
-    if (remote.isMonitoring && !remote.isOnBreak && !this.isMonitoring) {
-      console.log('Starting monitoring to match the web app session');
-      this.startMonitoring({ sessionStart: this.isPaused ? undefined : remote.sessionStart || undefined });
-    } else if (remote.isMonitoring && remote.isOnBreak && this.isMonitoring) {
-      console.log('Pausing monitoring to match the web app break');
-      this.pauseMonitoring();
-    } else if (!remote.isMonitoring && hasSession) {
-      console.log('Stopping monitoring to match the web app');
-      this.stopMonitoring();
+      // Same start time as the web app, so both timers show the same duration
+      if (remote.isMonitoring && remote.sessionStart && store.get('sessionStartTime') !== remote.sessionStart) {
+        store.set('sessionStartTime', remote.sessionStart);
+      }
+    } finally {
+      this.applyingServerSession = false;
     }
   }
 }
