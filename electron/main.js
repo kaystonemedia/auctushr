@@ -3708,6 +3708,7 @@ class AuctusMonitor {
     if (valid) {
       this.oauthState = null;
       this.oauthStateExpiresAt = 0;
+      this.completedOAuthState = received;
     }
     return valid;
   }
@@ -3743,7 +3744,23 @@ class AuctusMonitor {
           const url = new URL(req.url, `http://localhost:${this.oauthPort}`);
           console.log('OAuth callback received:', req.method, url.pathname);
 
-          if (url.pathname === '/oauth/callback' && !this.consumeOAuthState(url.searchParams.get('state'))) {
+          const signedInPage = `
+              <html>
+                <head><title>Signed in to AuctusHR</title></head>
+                <body style="font-family: Arial; text-align: center; padding: 50px;">
+                  <h2>You're signed in to the AuctusHR desktop app</h2>
+                  <p>You can close this tab and go back to the app.</p>
+                  <script>setTimeout(() => window.close(), 3000);</script>
+                </body>
+              </html>
+            `;
+          const receivedState = url.searchParams.get('state');
+
+          if (url.pathname === '/oauth/callback' && receivedState && receivedState === this.completedOAuthState) {
+            // The same sign-in arriving again (the page sent it twice): already done
+            res.writeHead(200, { 'Content-Type': 'text/html' });
+            res.end(signedInPage);
+          } else if (url.pathname === '/oauth/callback' && !this.consumeOAuthState(receivedState)) {
             console.warn('Ignored OAuth callback: it does not match a sign-in started from this app');
             res.writeHead(403, { 'Content-Type': 'text/html' });
             res.end(`
@@ -3766,18 +3783,7 @@ class AuctusMonitor {
             
             // Send response to browser
             res.writeHead(200, { 'Content-Type': 'text/html' });
-            res.end(`
-              <html>
-                <head><title>Authentication Successful</title></head>
-                <body style="font-family: Arial; text-align: center; padding: 50px;">
-                  <h2>🎉 Authentication Successful!</h2>
-                  <p>You can now close this browser tab and return to the AuctusHR desktop app.</p>
-                  <script>
-                    setTimeout(() => window.close(), 3000);
-                  </script>
-                </body>
-              </html>
-            `);
+            res.end(signedInPage);
             
             // Process the OAuth data
             if (success === 'true' && token && user) {
@@ -3860,7 +3866,10 @@ class AuctusMonitor {
     // Show system notification
     this.showTrayNotification('Authentication Successful', `Logged in as ${userData.name || userData.email}`);
     
-    this.stopOAuthServer();
+    // Keep answering for a minute: a repeated hand-off from the same browser tab
+    // then shows "You're signed in" instead of "localhost refused to connect"
+    if (this.oauthTimeout) clearTimeout(this.oauthTimeout);
+    this.oauthTimeout = setTimeout(() => this.stopOAuthServer(), 60 * 1000);
   }
 
   // Handle OAuth error

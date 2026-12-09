@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useNewAuth } from '@/contexts/new-auth-context'
 import { useSearchParams } from 'next/navigation'
 import { Logo } from './logo'
@@ -31,6 +31,9 @@ export function SignInForm() {
   const [loading, setLoading] = useState(false)
   const [mode, setMode] = useState<SignInMode>(inviteToken ? 'setup' : 'signin')
   const [isElectronAuth, setIsElectronAuth] = useState(false)
+  // The desktop hand-off must run once: a second run reached the desktop app after
+  // it had finished signing in, and the tab ended on "localhost refused to connect"
+  const electronHandoffStartedRef = useRef(false)
 
   // Check if this is an Electron authentication request
   useEffect(() => {
@@ -42,24 +45,14 @@ export function SignInForm() {
     }
   }, [searchParams])
 
-  // Handle successful authentication for Electron
+  // Signed in (already, or just now) on a desktop sign-in page: hand the login to the app
   useEffect(() => {
-    if (isElectronAuth && user && !authLoading) {
-      console.log('Electron auth detected with user:', user.email)
+    if (isElectronAuth && user && !authLoading && !electronHandoffStartedRef.current) {
+      electronHandoffStartedRef.current = true
       handleElectronCallback()
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isElectronAuth, user, authLoading])
-
-  // Also check on component mount if user is already authenticated
-  useEffect(() => {
-    if (isElectronAuth && user && !authLoading) {
-      console.log('User already authenticated, triggering Electron callback')
-      // Add a small delay to ensure the page is fully loaded
-      setTimeout(() => {
-        handleElectronCallback()
-      }, 1000)
-    }
-  }, [isElectronAuth]) // Only run on mount and when isElectronAuth changes
 
   const handleElectronCallback = async () => {
     try {
