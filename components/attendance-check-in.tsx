@@ -7,9 +7,8 @@ import { Clock, MapPin, Smartphone, CheckCircle, XCircle } from 'lucide-react'
 import { LocationService } from '@/lib/location-service'
 import { AttendanceSettings, AttendanceRecord } from '@/types/attendance'
 import { LocationSettings } from '@/types/settings'
-import { sendLateArrivalNotification } from '@/lib/notifications'
+import { notifyLateArrival } from '@/lib/notifications'
 import { captureLocation } from '@/lib/location-helper'
-import { loadAttendanceSettings } from '@/lib/attendance-settings-client'
 
 interface Location {
   latitude: number
@@ -173,6 +172,8 @@ export function AttendanceCheckIn({ location: initialLocation, onSuccess }: Atte
           deviceInfo,
           employeeName: user.name || user.email,
           department: user.department,
+          // The server decides "late" in the employee's own time zone
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         }),
       })
 
@@ -181,14 +182,17 @@ export function AttendanceCheckIn({ location: initialLocation, onSuccess }: Atte
         throw new Error(errBody.error || 'Failed to check in')
       }
 
-      const { record } = await res.json()
+      const { record, late, lateMinutes } = await res.json()
       await locationService.startTracking(record as AttendanceRecord)
       setIsTracking(true)
 
-      try {
-        await sendLateArrivalNotification(user.id, new Date(), await loadAttendanceSettings())
-      } catch (notificationError) {
-        console.error('Late arrival notification failed:', notificationError)
+      // Same result the server stored, so the alert and the record always agree
+      if (late && lateMinutes > 0) {
+        try {
+          await notifyLateArrival(user.id, lateMinutes)
+        } catch (notificationError) {
+          console.error('Late arrival notification failed:', notificationError)
+        }
       }
 
       toast.success('Check-in successful!')

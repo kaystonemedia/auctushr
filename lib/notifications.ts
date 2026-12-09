@@ -216,22 +216,15 @@ export async function sendIdleWarning(employeeId: string, idleTime: number, sett
   }
 }
 
-// Late Arrival Notification
-export async function sendLateArrivalNotification(employeeId: string, checkInTime: Date, settings: AttendanceSettings): Promise<void> {
-  const [startHour, startMinute] = settings.workingHours.start.split(':').map(Number)
-  const startTime = new Date(checkInTime)
-  startTime.setHours(startHour, startMinute, 0, 0)
-
-  const lateMinutes = Math.floor((checkInTime.getTime() - startTime.getTime()) / (1000 * 60))
-  if (lateMinutes > settings.allowedLateMinutes) {
-    await createNotification({
-      type: 'late',
-      message: `Late Arrival: You arrived ${lateMinutes} minutes late. Please ensure timely arrival.`,
-      severity: 'warning',
-      employeeId,
-      data: { lateMinutes, checkInTime }
-    })
-  }
+// Late arrival alert for a check-in the server already marked late
+export async function notifyLateArrival(employeeId: string, lateMinutes: number): Promise<void> {
+  await createNotification({
+    type: 'late',
+    message: `Late Arrival: You arrived ${lateMinutes} minutes late. Please ensure timely arrival.`,
+    severity: 'warning',
+    employeeId,
+    data: { lateMinutes }
+  })
 }
 
 // Early Departure Notification

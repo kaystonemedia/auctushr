@@ -3,6 +3,8 @@ import { authenticateRequest } from '@/lib/api-auth'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { mapAttendanceRowToClient, todayDateString, type AttendanceRow } from '@/lib/attendance-mappers'
 import { insertAuditLog } from '@/lib/audit-insert'
+import { SettingsService } from '@/lib/settings'
+import { checkInLateness, type LateRuleSettings } from '@/lib/attendance-late'
 
 async function resolveTargetProfileId(
   acting: { profileId: string; uid: string; role: string },
@@ -105,11 +107,13 @@ export async function POST(request: NextRequest) {
       deviceInfo,
       employeeName,
       department,
+      timeZone,
     } = body as {
       location?: Record<string, unknown>
       deviceInfo?: Record<string, unknown>
       employeeName?: string
       department?: string
+      timeZone?: string
     }
 
     const profileId = authResult.user.profileId
@@ -136,7 +140,18 @@ export async function POST(request: NextRequest) {
       .eq('id', profileId)
       .maybeSingle()
 
-    const now = new Date().toISOString()
+    const checkInAt = new Date()
+    const now = checkInAt.toISOString()
+    // Late is decided here, once, from the saved working hours in the employee's
+    // time zone; the check-in screen shows the alert from this result
+    let lateness = { late: false, lateMinutes: 0 }
+    try {
+      const settings = await SettingsService.getInstance().getSettings()
+      const attendanceSettings = (settings as unknown as { attendance?: LateRuleSettings }).attendance
+      if (attendanceSettings) lateness = checkInLateness(checkInAt, typeof timeZone === 'string' ? timeZone : undefined, attendanceSettings)
+    } catch (settingsError) {
+      console.warn('Could not read attendance settings; check-in recorded as present:', settingsError)
+    }
     const { data: created, error: insertError } = await supabaseAdmin
       .from('attendance_records')
       .insert({
@@ -148,7 +163,7 @@ export async function POST(request: NextRequest) {
         department: department || profile?.department || authResult.user.department || null,
         manager_id: profile?.manager_id || null,
         date,
-        status: 'present',
+        status: lateness.late ? 'late' : 'present',
         check_in_time: now,
         check_in_location: location || null,
         check_in_device: deviceInfo || null,
@@ -167,11 +182,13 @@ export async function POST(request: NextRequest) {
       action: 'attendance.check_in',
       entity_type: 'attendance',
       entity_id: created.id,
-      details: { date },
+      details: { date, late: lateness.late, lateMinutes: lateness.lateMinutes },
     })
 
     return NextResponse.json({
       record: mapAttendanceRowToClient(created as AttendanceRow),
+      late: lateness.late,
+      lateMinutes: lateness.lateMinutes,
     })
   } catch (error) {
     console.error('Attendance check-in error:', error)
