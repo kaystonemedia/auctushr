@@ -192,7 +192,9 @@ class AuctusMonitor {
   }
 
   shouldMinimizeToTray() {
-    return this.minimizeToTrayEnabled !== false && !!this.tray;
+    // Hiding the window behind a blank (invisible) tray icon makes the app look
+    // closed, with no way back, so only use the tray when it has a real icon
+    return this.minimizeToTrayEnabled !== false && !!this.tray && this.trayHasIcon === true;
   }
 
   minimizeToTray() {
@@ -736,7 +738,7 @@ class AuctusMonitor {
       // Remove titleBarStyle and titleBarOverlay - we want fully custom
       backgroundColor: '#ffffff',
       backgroundColor: '#1a1a1a',
-      icon: path.join(__dirname, '../public/globe.svg')
+      icon: path.join(__dirname, 'assets/icon.png')
     });
 
     // Let windowStateKeeper manage the window
@@ -1042,6 +1044,7 @@ class AuctusMonitor {
       // Try to create tray with fallback icon
       // Check multiple possible paths for the icon
       const possibleIconPaths = [
+        path.join(__dirname, 'assets/tray.png'),
         path.join(__dirname, '../public/electron/icon.png'),
         path.join(process.cwd(), 'public/electron/icon.png'),
         path.join(app.getAppPath(), 'public/electron/icon.png'),
@@ -1073,9 +1076,12 @@ class AuctusMonitor {
       if (!usableIconPath) {
         console.log('Tray: no icon files found, creating tray with empty icon');
         this.tray = new Tray(require('electron').nativeImage.createEmpty());
+        this.trayHasIcon = false;
       } else {
         console.log('Tray: Using icon at', usableIconPath);
         this.tray = new Tray(usableIconPath);
+        // Windows cannot draw SVG tray icons, so check the image actually loaded
+        this.trayHasIcon = !require('electron').nativeImage.createFromPath(usableIconPath).isEmpty();
       }
       
       const contextMenu = Menu.buildFromTemplate([

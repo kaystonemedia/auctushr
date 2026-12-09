@@ -4,9 +4,10 @@ import { useState, useEffect } from 'react'
 import { useNewAuth } from '@/contexts/new-auth-context'
 import { toast } from 'react-hot-toast'
 import { Clock, MapPin, Smartphone, XCircle } from 'lucide-react'
-import { AttendanceSettings, AttendanceRecord } from '@/types/attendance'
+import { AttendanceRecord } from '@/types/attendance'
 import { sendEarlyDepartureNotification } from '@/lib/notifications'
 import { captureLocation } from '@/lib/location-helper'
+import { loadAttendanceSettings } from '@/lib/attendance-settings-client'
 
 interface Location {
   latitude: number
@@ -24,17 +25,6 @@ interface OfficeLocation {
 interface AttendanceCheckOutProps {
   record: AttendanceRecord
   onSuccess: () => void
-}
-
-const defaultAttendanceSettings: AttendanceSettings = {
-  workingHours: { start: '09:00', end: '18:00' },
-  idleThreshold: 15,
-  maxIdlePeriods: 3,
-  allowedLateMinutes: 10,
-  locationRadius: 100,
-  requiredCheckInDays: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday'],
-  requireManagerApproval: false,
-  autoApproveThreshold: 5,
 }
 
 export function AttendanceCheckOut({ record, onSuccess }: AttendanceCheckOutProps) {
@@ -154,7 +144,7 @@ export function AttendanceCheckOut({ record, onSuccess }: AttendanceCheckOutProp
       }
 
       try {
-        await sendEarlyDepartureNotification(user.id, new Date(), defaultAttendanceSettings)
+        await sendEarlyDepartureNotification(user.id, new Date(), await loadAttendanceSettings())
       } catch (notificationError) {
         console.error('Early departure notification failed:', notificationError)
       }

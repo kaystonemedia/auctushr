@@ -9,6 +9,7 @@ import { AttendanceSettings, AttendanceRecord } from '@/types/attendance'
 import { LocationSettings } from '@/types/settings'
 import { sendLateArrivalNotification } from '@/lib/notifications'
 import { captureLocation } from '@/lib/location-helper'
+import { loadAttendanceSettings } from '@/lib/attendance-settings-client'
 
 interface Location {
   latitude: number
@@ -185,7 +186,7 @@ export function AttendanceCheckIn({ location: initialLocation, onSuccess }: Atte
       setIsTracking(true)
 
       try {
-        await sendLateArrivalNotification(user.id, new Date(), defaultAttendanceSettings)
+        await sendLateArrivalNotification(user.id, new Date(), await loadAttendanceSettings())
       } catch (notificationError) {
         console.error('Late arrival notification failed:', notificationError)
       }

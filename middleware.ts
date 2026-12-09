@@ -48,23 +48,37 @@ export async function middleware(request: NextRequest) {
 
   // Rate limit API routes (especially public ones)
   if (pathname.startsWith('/api/')) {
+    const ip = getClientIP(request)
     // Stricter rate limits for public API endpoints
     if (pathname.startsWith('/api/auth/') || pathname.startsWith('/api/webhook/')) {
       const rateLimitResponse = await rateLimit({
         windowMs: 60000, // 1 minute
         maxRequests: 20, // 20 requests per minute for auth/webhooks
+        identifier: `auth:${ip}`,
       })(request)
       if (rateLimitResponse) {
         return rateLimitResponse
       }
     } else {
-      // Standard rate limit for other API routes
-      const rateLimitResponse = await rateLimit({
-        windowMs: 60000, // 1 minute
-        maxRequests: 60, // 60 requests per minute
-      })(request)
-      if (rateLimitResponse) {
-        return rateLimitResponse
+      // Signed-in calls are counted per login, not per IP: a whole office shares
+      // one IP, and every open page and desktop app polls every 10-20 seconds, so
+      // a per-IP limit of 60 a minute refused the team's sync calls (failed team
+      // attendance, desktop and web sessions drifting apart).
+      const bearer = request.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1]
+      const token = bearer || request.cookies.get('sb-access-token')?.value
+      const limits = token
+        ? [
+            // The token's signature part identifies the login without storing it whole
+            { identifier: `user:${token.slice(-43)}`, maxRequests: 300 },
+            // Ceiling per IP, so made-up tokens cannot get around the limit
+            { identifier: `ip:${ip}`, maxRequests: 1200 },
+          ]
+        : [{ identifier: `anon:${ip}`, maxRequests: 60 }]
+      for (const limit of limits) {
+        const rateLimitResponse = await rateLimit({ windowMs: 60000, ...limit })(request)
+        if (rateLimitResponse) {
+          return rateLimitResponse
+        }
       }
     }
   }
