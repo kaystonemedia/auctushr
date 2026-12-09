@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect, useRef } from 'react'
+import { openDesktopAppSignedIn } from '@/lib/desktop-link-client'
 import { useNewAuth } from '@/contexts/new-auth-context'
 import { useSearchParams } from 'next/navigation'
 import { Logo } from './logo'
@@ -44,6 +45,22 @@ export function SignInForm() {
       setIsElectronAuth(true)
     }
   }, [searchParams])
+
+  // Opened by the desktop app's sign-in button (desktop=1): once signed in, hand
+  // this login to the app with a one-time code
+  const isDesktopLink = searchParams.get('desktop') === '1'
+  useEffect(() => {
+    if (!isDesktopLink || !user || authLoading || electronHandoffStartedRef.current) return
+    electronHandoffStartedRef.current = true
+    setError('')
+    setNotice('Opening the AuctusHR desktop app... When it shows Authenticated, you can close this tab.')
+    openDesktopAppSignedIn().catch((handoffError) => {
+      console.error('Desktop sign-in failed:', handoffError)
+      electronHandoffStartedRef.current = false
+      setNotice('')
+      setError('Could not sign in the desktop app. Please try again from the app.')
+    })
+  }, [isDesktopLink, user, authLoading])
 
   // Signed in (already, or just now) on a desktop sign-in page: hand the login to the app
   useEffect(() => {

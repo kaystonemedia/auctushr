@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Monitor, X, Download, CheckCircle } from 'lucide-react'
 import { useNewAuth } from '@/contexts/new-auth-context'
+import { openDesktopAppSignedIn } from '@/lib/desktop-link-client'
 
 interface DesktopAppPopupProps {
   isOpen: boolean
@@ -45,68 +46,24 @@ export function DesktopAppPopup({ isOpen, onClose }: DesktopAppPopupProps) {
     }
   }
 
-  const openDesktopApp = () => {
+  const openDesktopApp = async () => {
     if (!authToken || !user) {
       alert('Authentication not ready. Please try again.')
       return
     }
-
-    // The desktop app starts its own sign-in; a token in the link would be accepted
-    // from any page, so the desktop no longer trusts one
-    const protocolUrl = 'auctushr://auth/start'
-
     try {
-      // No login token is stored for the desktop app any more; it signs in by itself
-      localStorage.removeItem('desktopAuthData')
-      localStorage.removeItem('desktopAuthTimestamp')
-
-      const iframe = document.createElement('iframe')
-      iframe.style.display = 'none'
-      iframe.src = protocolUrl
-
-      let didLaunch = false
-      let fallbackTimeout: ReturnType<typeof setTimeout> | undefined = undefined
-
-      const cleanup = () => {
-        window.removeEventListener('blur', handleLaunchSuccess)
-        document.removeEventListener('visibilitychange', handleVisibilityChange)
-        if (fallbackTimeout) clearTimeout(fallbackTimeout)
-        if (iframe.parentNode) iframe.parentNode.removeChild(iframe)
-      }
-
-      const handleLaunchSuccess = () => {
-        if (didLaunch) return
-        didLaunch = true
-        cleanup()
-        onClose()
-      }
-
-      const handleVisibilityChange = () => {
-        if (document.hidden) handleLaunchSuccess()
-      }
-
-      fallbackTimeout = setTimeout(() => {
-        if (!didLaunch) {
-          cleanup()
-          showManualInstructions()
-        }
-      }, 3500)
-
-      window.addEventListener('blur', handleLaunchSuccess)
-      document.addEventListener('visibilitychange', handleVisibilityChange)
-      document.body.appendChild(iframe)
-
-      setTimeout(() => {
-        if (iframe.parentNode) iframe.parentNode.removeChild(iframe)
-      }, 2000)
-    } catch {
+      // Hands this login to the desktop app with a one-time code; no new tab
+      await openDesktopAppSignedIn()
+      onClose()
+    } catch (error) {
+      console.error('Desktop sign-in failed:', error)
       showManualInstructions()
     }
   }
 
   const showManualInstructions = () => {
     alert(
-      'Authentication data saved. Open or restart the Auctushr desktop app, or use Sign in with browser in the app.'
+      'Could not open the desktop app. Make sure it is installed, then click Open Web App to Login in the app.'
     )
     onClose()
   }

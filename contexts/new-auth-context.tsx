@@ -53,11 +53,12 @@ interface AuthContextType {
   requiresPasswordChange: boolean
 }
 
-// Sign-in page opened by the desktop app (electron=true with its local callback)
+// Sign-in page opened by the desktop app (desktop=1, or older apps' electron=true with a callback)
 function isDesktopSignIn() {
   if (typeof window === 'undefined') return false
   const params = new URLSearchParams(window.location.search)
-  return window.location.pathname === '/auth/sign-in' && params.get('electron') === 'true' && Boolean(params.get('callback'))
+  if (window.location.pathname !== '/auth/sign-in') return false
+  return params.get('desktop') === '1' || (params.get('electron') === 'true' && Boolean(params.get('callback')))
 }
 
 export const NewAuthContext = createContext<AuthContextType>({

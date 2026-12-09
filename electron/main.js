@@ -3672,6 +3672,13 @@ class AuctusMonitor {
         return;
       }
 
+      // "Open Desktop App" in the web app: a one-time code for the web app's login
+      if (route === 'auth/code') {
+        this.focusMainWindow();
+        this.signInWithLinkCode(params.get('code'));
+        return;
+      }
+
       if (route !== 'auth/callback') {
         console.warn('Ignored unknown protocol link:', route);
         return;
@@ -3899,55 +3906,55 @@ class AuctusMonitor {
   }
 
   // Open web app for authentication
+  // Sign in from the browser. The page (desktop=1) hands the login back with a
+  // one-time code (auctushr://auth/code), so no local callback server is needed.
   async openWebAppForAuth() {
     const { shell } = require('electron');
-    
+    const baseUrl = this.productionServerUrl || this.serverUrl || DEFAULT_PROD_URL;
+    const authUrl = `${baseUrl}/auth/sign-in?desktop=1`;
+    console.log('Opening web app for desktop sign-in:', authUrl);
+    shell.openExternal(authUrl);
+    if (this.mainWindow) {
+      this.mainWindow.webContents.send('auth-waiting', {
+        message: 'Please complete sign-in in your browser...'
+      });
+    }
+  }
+
+  // Swaps a one-time code from the web app for this app's own session (with a
+  // refresh token, so it stays signed in)
+  async signInWithLinkCode(code) {
+    if (!code) return;
+    if (this.linkCodeInFlight === code) return;
+    this.linkCodeInFlight = code;
     try {
-      // A sign-in is already waiting: reopen its page. Starting a new one replaced
-      // the one-time state, so every earlier tab's hand-off was refused.
-      if (this.oauthState && Date.now() < this.oauthStateExpiresAt && this.oauthServer && this.oauthAuthUrl) {
-        console.log('Sign-in already in progress; reopening its page');
-        shell.openExternal(this.oauthAuthUrl);
-        return;
-      }
+      const response = await this.sendAPIRequest('/api/auth/desktop-exchange', {
+        method: 'POST',
+        body: { code }
+      });
+      if (!response?.accessToken || !response?.user) throw new Error('Incomplete sign-in response');
 
-      // Start local OAuth callback server, only for this sign-in attempt
-      this.stopOAuthServer();
-      await this.startOAuthServer();
-
-      // One-time state: the callback must return it or it is ignored
-      const state = crypto.randomBytes(32).toString('hex');
-      this.oauthState = state;
-      this.oauthStateExpiresAt = Date.now() + OAUTH_LOGIN_TIMEOUT_MS;
-      this.oauthTimeout = setTimeout(() => {
-        console.log('Sign-in not completed in time; closing the callback server');
-        this.oauthState = null;
-        this.oauthStateExpiresAt = 0;
-        this.stopOAuthServer();
-      }, OAUTH_LOGIN_TIMEOUT_MS);
-      
-      // Use local HTTP callback instead of protocol
-      const callbackUrl = `http://localhost:${this.oauthPort}/oauth/callback`;
-      const baseUrl = this.productionServerUrl || this.serverUrl || DEFAULT_PROD_URL;
-      const authUrl = `${baseUrl}/auth/sign-in?electron=true&callback=${encodeURIComponent(callbackUrl)}&state=${state}`;
-      this.oauthAuthUrl = authUrl;
-      
-      console.log('Opening web app for authentication:', authUrl);
-      console.log('OAuth callback will be received at:', callbackUrl);
-      
-      // Open in default browser
-      shell.openExternal(authUrl);
-      
-      // Show waiting message in main window
-      if (this.mainWindow) {
-        this.mainWindow.webContents.send('auth-waiting', {
-          message: 'Please complete authentication in your browser...'
+      // Ask before switching accounts: another website could open this app with a
+      // code for a different account
+      const currentEmail = this.authUser?.email;
+      if (currentEmail !== response.user.email) {
+        const { response: choice } = await dialog.showMessageBox(this.mainWindow && !this.mainWindow.isDestroyed() ? this.mainWindow : undefined, {
+          type: 'question',
+          buttons: ['Sign in', 'Cancel'],
+          defaultId: 0,
+          cancelId: 1,
+          title: 'AuctusHR',
+          message: `Sign in to the AuctusHR desktop app as ${response.user.email}?`
         });
+        if (choice !== 0) return;
       }
-      
+
+      this.handleOAuthSuccess(response.accessToken, response.user, response.refreshToken || null);
     } catch (error) {
-      console.error('Failed to start OAuth flow:', error);
-      this.openWebAppDirectly();
+      console.error('Desktop sign-in with code failed:', error.message);
+      this.showAuthError(error.message || 'Sign-in failed. Click Open Desktop App again.');
+    } finally {
+      this.linkCodeInFlight = null;
     }
   }
 

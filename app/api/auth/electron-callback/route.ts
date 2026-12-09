@@ -1,29 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@supabase/supabase-js'
+import { createDesktopSession } from '@/lib/desktop-auth'
 import { supabaseAdmin } from '@/lib/supabase/admin'
-
-// Gives the desktop app its own Supabase session (separate from the browser's), so it
-// can renew its access token with its own refresh token. Sharing the browser's refresh
-// token would break one of the two sessions, because Supabase rotates refresh tokens.
-async function createDesktopSession(email: string) {
-  const { data: link, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
-    type: 'magiclink',
-    email,
-  })
-  if (linkError || !link?.properties?.hashed_token) return null
-
-  const verifier = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    { auth: { persistSession: false, autoRefreshToken: false } }
-  )
-  const { data, error } = await verifier.auth.verifyOtp({
-    type: 'magiclink',
-    token_hash: link.properties.hashed_token,
-  })
-  if (error || !data.session) return null
-  return data.session
-}
 
 export async function GET(request: NextRequest) {
   try {

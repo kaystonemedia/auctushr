@@ -29,6 +29,8 @@ const SIGN_IN_ENDPOINTS = [
   "/api/auth/register",
   "/api/auth/session",
   "/api/auth/preflight",
+  // One-time desktop sign-in codes
+  "/api/auth/desktop-exchange",
 ]
 
 export async function middleware(request: NextRequest) {
