@@ -75,7 +75,29 @@ export async function GET(request: NextRequest) {
     if (error) throw error
 
     const rows = (data || []) as AttendanceRow[]
-    const records = rows.map((row) => mapAttendanceRowToClient(row))
+    // Name each record from its owner's profile: the name stored on the record is
+    // blank on older rows and goes stale when someone's name changes.
+    const employeeIds = Array.from(new Set(rows.map((row) => row.employee_id).filter(Boolean)))
+    const owners = new Map<string, { name: string; department: string | null }>()
+    if (employeeIds.length > 0) {
+      const { data: profiles } = await supabaseAdmin
+        .from('profiles')
+        .select('id, first_name, last_name, email, department')
+        .in('id', employeeIds)
+      for (const profile of profiles || []) {
+        const name = `${profile.first_name || ''} ${profile.last_name || ''}`.trim()
+        owners.set(profile.id, { name: name || profile.email || '', department: profile.department })
+      }
+    }
+    const records = rows.map((row) => {
+      const record = mapAttendanceRowToClient(row)
+      const owner = owners.get(row.employee_id)
+      return {
+        ...record,
+        employeeName: owner?.name || record.employeeName,
+        department: record.department || owner?.department || '',
+      }
+    })
     const today = todayLocal
     // Match on the raw 'YYYY-MM-DD' column: the mapped record's date is a Date
     // object, so comparing it to a string never matched and the page always

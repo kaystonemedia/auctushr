@@ -124,6 +124,9 @@ export function AttendanceReport({ records, stats, onApprove, onReject }: Attend
             <thead className="bg-gray-50">
               <tr>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                  Employee
+                </th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                   Date
                 </th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
@@ -163,6 +166,12 @@ export function AttendanceReport({ records, stats, onApprove, onReject }: Attend
             <tbody className="bg-white divide-y divide-gray-200">
               {records.map((record) => (
                 <tr key={record.id}>
+                  <td className="px-6 py-4 whitespace-nowrap text-sm">
+                    <div className="font-medium text-gray-900">{record.employeeName || 'Unknown employee'}</div>
+                    {record.department && (
+                      <div className="text-xs text-gray-500">{record.department}</div>
+                    )}
+                  </td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
                     {formatDate(record.date)}
                   </td>
@@ -294,7 +303,7 @@ export function AttendanceReport({ records, stats, onApprove, onReject }: Attend
                     />
                     <div className="ml-3">
                       <p className="text-sm font-medium text-gray-900">
-                        {formatDate(record.date)} - {(flag.type || '').replace('_', ' ')}
+                        {record.employeeName ? `${record.employeeName} · ` : ''}{formatDate(record.date)} - {(flag.type || '').replace('_', ' ')}
                       </p>
                       <p className="text-sm text-gray-500">{flag.description || 'No description'}</p>
                     </div>
